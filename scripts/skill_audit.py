@@ -36,6 +36,8 @@ BLOATED_DESC_WORDS = 30
 HEAVY_BODY_LINES = 400
 RULE_HEAVY_LINES = 100
 DISCOVERY_PATTERNS = (("SKILL.md", "skill"), ("AGENTS.md", "agent"), ("rules/**/*.md", "rule"))
+TRASH_DIR = ".trash"
+ACTIONS_FILE = Path("skill_audit_actions.json")
 
 # ─── Data Structures ─────────────────────────────────────────────────────────
 
@@ -98,7 +100,7 @@ def discover_under(root: Path, seen_paths: set[Path]) -> list[Skill]:
     found = [(p, source) for pattern, source in DISCOVERY_PATTERNS for p in sorted(root.rglob(pattern))]
     skills = []
     for p, source in found:
-        if p in seen_paths:
+        if p in seen_paths or TRASH_DIR in p.relative_to(root).parts:
             continue
         seen_paths.add(p)
         skill = parse_skill_file(p, source=source)
@@ -210,10 +212,16 @@ def analyze(skills: list[Skill], days: int = 30, budget: int = DEFAULT_BUDGET) -
     # 5. Budget check
     if report.total_always_on > report.budget:
         print(f"\n  🔴 BUDGET EXCEEDED: {report.total_always_on:,} tokens "
-              f"always-on vs {report.budget:,} budget "
-              f"({report.total_always_on / report.budget * 100:.0f}%)")
+              f"always-on vs {report.budget:,} budget"
+              f"{percent_note(report.total_always_on, report.budget)}")
 
     return report
+
+def percent_note(part: int, whole: int) -> str:
+    """Format " (N%)", or nothing when there is no whole to take a share of."""
+    if not whole:
+        return ""
+    return f" ({part / whole * 100:.0f}%)"
 
 def record_usage(report: AuditReport, days: int):
     """Attach usage counts to each skill and collect the ones never used."""
@@ -333,14 +341,15 @@ def print_report(report: AuditReport):
     if report.never_used:
         save = sum(s.always_on_tokens for s in report.never_used)
         print(f"  💡 Top saving: disable {len(report.never_used)} never-used skills "
-              f"→ save ~{save:,} tok/turn "
-              f"({save / report.total_always_on * 100:.0f}% of always-on)\n")
+              f"→ save ~{save:,} tok/turn of always-on"
+              f"{percent_note(save, report.total_always_on)}\n")
 
 # ─── Interactive Fix Loop ────────────────────────────────────────────────────
 
 def interactive_fix(report: AuditReport, write: bool = False):
     """Walk through findings and let the user decide actions."""
     actions = []
+    earlier_actions = read_actions() if write else []
     actionable = build_actionable(report)
 
     if not actionable:
@@ -367,19 +376,22 @@ def interactive_fix(report: AuditReport, write: bool = False):
             # Skip remaining
             remaining = len(actionable) - i
             print(f"      Skipping remaining {remaining} items.")
-            return actions
+            break
 
         _, handler = options[choice - 1]
         apply = ACTION_HANDLERS.get(handler)
         action = apply(skill, write) if apply else None
 
-        if action:
-            actions.append(action)
-            marker = "✓" if write else "(planned)"
-            print(f"      {marker} {action['action']}: {action['detail']}")
-        else:
-            print("      → Kept as-is.")
-        print()
+        if not action:
+            print("      → Kept as-is.\n")
+            continue
+
+        actions.append(action)
+        if write:
+            # Saved after every change, so stopping early cannot lose the undo record.
+            write_actions(earlier_actions + actions)
+        marker = "✓" if write else "(planned)"
+        print(f"      {marker} {action['action']}: {action['detail']}\n")
 
     # Summary
     if actions:
@@ -389,9 +401,8 @@ def interactive_fix(report: AuditReport, write: bool = False):
             print(f"    • {a['action']}: {a['detail']}")
 
         if write:
-            write_actions(actions)
-            print("\n  📝 Actions written to skill_audit_actions.json")
-            print("  Revert anytime: python skill_audit.py --revert skill_audit_actions.json")
+            print(f"\n  📝 Actions written to {ACTIONS_FILE}")
+            print(f"  Revert anytime: python skill_audit.py --revert {ACTIONS_FILE}")
         else:
             print("\n  (Dry run — no changes made. Re-run with --write to apply.)")
     else:
@@ -469,21 +480,34 @@ def add_disable_flag(text: str) -> str:
     return "---\nmodel_invocation: false\n---\n" + text
 
 def remove_skill(skill: Skill, write: bool) -> dict | None:
-    """Move skill to a .trash/ directory (reversible)."""
-    trash = skill.path.parent.parent / ".trash"
-    target = trash / skill.path.parent.name
-    action = {"action": "removed", "detail": skill.name, "revert": f"mv {target} {skill.path.parent}"}
+    """Move a skill's folder, or a rule or agent file alone, into a .trash/ beside it (reversible)."""
+    is_folder = skill.source == "skill"
+    item = skill.path.parent if is_folder else skill.path
+    # The suffix stops a trashed rule or AGENTS.md from still being loaded as Markdown.
+    suffix = "" if is_folder else ".removed"
+    if not item.exists():
+        print(f"      ⚠ Already removed: {item}")
+        return None
+    target = unused_path(item.parent / TRASH_DIR, item.name, suffix)
+    action = {"action": "removed", "detail": skill.name, "revert": f"mv {target} {item}"}
     if not write:
         return action
-    trash.mkdir(exist_ok=True)
     try:
-        if target.exists():
-            shutil.rmtree(target)
-        shutil.move(str(skill.path.parent), str(target))
+        target.parent.mkdir(exist_ok=True)
+        shutil.move(item, target)
         return action
     except OSError as e:
         print(f"      ⚠ Failed: {e}")
     return None
+
+def unused_path(folder: Path, name: str, suffix: str) -> Path:
+    """Return folder/name+suffix, numbered if needed so an earlier trashed copy is never replaced."""
+    target = folder / f"{name}{suffix}"
+    number = 1
+    while target.exists():
+        number += 1
+        target = folder / f"{name}.{number}{suffix}"
+    return target
 
 def compress_skill(skill: Skill, write: bool) -> dict | None:
     """Print the description for manual editing."""
@@ -497,13 +521,19 @@ def compress_skill(skill: Skill, write: bool) -> dict | None:
 
 ACTION_HANDLERS = {"disable": disable_skill, "remove": remove_skill, "compress": compress_skill}
 
+def read_actions() -> list[dict]:
+    """Return the actions saved by earlier runs."""
+    if not ACTIONS_FILE.exists():
+        return []
+    return json.loads(ACTIONS_FILE.read_text()).get("actions", [])
+
 def write_actions(actions: list[dict]):
     """Persist actions for later revert."""
     data = {
         "timestamp": datetime.now().isoformat(),
         "actions": actions,
     }
-    Path("skill_audit_actions.json").write_text(json.dumps(data, indent=2))
+    ACTIONS_FILE.write_text(json.dumps(data, indent=2))
 
 def revert_actions(actions_file: str):
     """Revert previously applied actions."""
