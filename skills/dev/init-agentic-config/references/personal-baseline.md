@@ -1,7 +1,9 @@
 # Personal baseline template
 
 For `~/.claude/CLAUDE.md`. Keep only preferences that hold in every repo, and keep it short: it loads in every
-session and every subagent. Add these sections to an existing file rather than replacing it.
+session and every subagent. Fill it in from the user's answers and the preferences found in existing files,
+and show the result before writing. Add these sections to an existing file rather than replacing it, and skip
+any it already covers.
 
 ```markdown
 ## Working preferences

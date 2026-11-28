@@ -63,7 +63,7 @@ Then ask for what the skill does, for example "write a README for this repo".
 | Group     | Skill                                                                   | Use it to                                                                                                                                                 |
 | --------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `dev`     | [`hugo`](skills/dev/hugo/SKILL.md)                                      | Apply Hugo best practices to a site's content, assets, theme overrides and build.                                                                         |
-| `dev`     | [`init-repo`](skills/dev/init-repo/SKILL.md)                            | Add a repo's domain layer for the orchestrator setup: `CLAUDE.md`, `PLAN.md`, domain notes and settings.                                                  |
+| `dev`     | [`init-agentic-config`](skills/dev/init-agentic-config/SKILL.md)        | Set up the personal baseline and a repo's agent layer, or bring existing agent config into that layout.                                                   |
 | `dev`     | [`npm-audit`](skills/dev/npm-audit/SKILL.md)                            | Triage and fix `npm audit` findings with the smallest safe change.                                                                                        |
 | `dev`     | [`project-setup`](skills/dev/project-setup/SKILL.md)                    | Set up a new project's VS Code or Cursor, EditorConfig, Prettier and husky baseline.                                                                      |
 | `dev`     | [`vsce-demo`](skills/dev/vsce-demo/SKILL.md)                            | Script and record GIF demos that cover every feature of a VS Code extension, with state reset between runs.                                               |
@@ -84,16 +84,18 @@ The plugin also ships three agents. `orchestrator` works through a repo's `PLAN.
 `implementer`, then `reviewer`. Each repo adds only its own domain knowledge.
 
 1. Install the plugin as in [Quick Start](#quick-start).
-2. Copy the [personal baseline template](skills/dev/init-repo/references/personal-baseline.md) into
-   `~/.claude/CLAUDE.md` and fill it in. It is where you let a repo override your preferences.
-3. In the repo to bootstrap, run `claude`, then `/awalsh128:init-repo`. It asks about the domain, writes
-   `CLAUDE.md`, `PLAN.md`, `docs/domain/` and `.claude/settings.json`, and commits nothing.
+2. In the repo to set up, run `claude`, then `/awalsh128:init-agentic-config`. It reads any agent
+   configuration you already have and shows where each part would go. It asks before changing an existing
+   file, including `~/.claude/CLAUDE.md`, where it keeps your
+   [personal baseline](skills/dev/init-agentic-config/references/personal-baseline.md).
+3. It writes the repo's `CLAUDE.md`, `PLAN.md`, `docs/domain/` and `.claude/settings.json`, and commits
+   nothing.
 4. Start a new session. If you chose the orchestrator for the repo, it runs as the session's agent. Otherwise
    start it with `claude --agent awalsh128:orchestrator`.
 
 To specialise a role in one repo, add `.claude/agents/implementer.md` or `reviewer.md`; the orchestrator
-prefers it over the plugin's. [Hooks](skills/dev/init-repo/references/hooks.md) that restore `PLAN.md` after
-compaction and run tests before a turn ends are optional and off by default.
+prefers it over the plugin's. [Hooks](skills/dev/init-agentic-config/references/hooks.md) that restore
+`PLAN.md` after compaction and run tests before a turn ends are optional and off by default.
 
 ## Layout
 

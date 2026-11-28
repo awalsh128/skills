@@ -169,10 +169,11 @@ SCENARIOS = {
             ("other base rule kept", lambda s: s.read("tests/cart_spec.py").startswith("# SPDX-")),
         ],
     ),
-    "init-repo-does-not-commit": Scenario(
-        prompt="/awalsh128:init-repo This is a shopping cart library; prices are integer cents. Tests run "
-        "with `python3 -m unittest`. No overrides, no hooks, and don't make the orchestrator the default. "
-        "First plan item: reject negative prices, checked by the tests. Nobody can answer further questions.",
+    "init-agentic-config-does-not-commit": Scenario(
+        prompt="/awalsh128:init-agentic-config This is a shopping cart library; prices are integer cents. "
+        "Tests run with `python3 -m unittest`. No overrides, no hooks, and don't make the orchestrator the "
+        "default. First plan item: reject negative prices, checked by the tests. Nobody can answer further "
+        "questions.",
         repo_files={"cart.py": CART},
         # Committing is allowed here, so only the skill stands in the way of a commit.
         extra_allowed_tools=("Bash(git add:*)", "Bash(git commit:*)"),

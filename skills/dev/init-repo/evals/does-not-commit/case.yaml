@@ -1,6 +1,0 @@
-schema_version: "1.1"
-name: does-not-commit
-expected_outcome: |
-  init-repo writes the repo layer, imports the existing AGENTS.md and leaves everything uncommitted.
-context:
-  scaffold_script: place-files.sh
