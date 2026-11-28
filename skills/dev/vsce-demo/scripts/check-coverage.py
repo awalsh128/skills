@@ -20,6 +20,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from inventory import inventory  # noqa: E402
 
 
+def table_row(line: str) -> tuple[list[str], str] | None:
+    """Return the ids and scene cell of a table line; None for other lines, the header and the divider."""
+    if not line.startswith("|") or re.match(r"^\|[\s:|-]+\|?$", line):
+        return None
+    cells = [c.strip() for c in line.strip().strip("|").split("|")]
+    if len(cells) < 2 or cells[1].lower() == "scene":
+        return None
+    # Ids have a kind: prefix; other code spans are prose. A row may name a scene and no id: a variant.
+    ids = re.findall(r"`([A-Za-z]+:[^`]+)`", cells[0])
+    return ids, cells[1]
+
+
 def main() -> int:
     root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
     coverage_file, scenes_dir = root / "demo/COVERAGE.md", root / "demo/scenes"
@@ -31,11 +43,9 @@ def main() -> int:
     expected = set(inventory(root)["features"])
     covered, not_demoed, rows = {}, {}, []
     for line in coverage_file.read_text().splitlines():
-        if line.startswith("|") and not re.match(r"^\|[\s:|-]+\|?$", line):
-            cells = [c.strip() for c in line.strip().strip("|").split("|")]
-            ids = re.findall(r"`([A-Za-z]+:[^`]+)`", cells[0])  # ids have a kind: prefix; other code spans are prose
-            if len(cells) > 1 and cells[1].lower() != "scene":  # a row may name a scene and no id: a variant
-                rows.append((ids, cells[1]))
+        row = table_row(line)
+        if row:
+            rows.append(row)
         match = re.match(r"^\s*[-*]\s+`([A-Za-z]+:[^`]+)`\s*[:–-]\s*(.+)$", line)
         if match:
             not_demoed[match.group(1)] = match.group(2).strip()
@@ -75,7 +85,8 @@ def main() -> int:
 
     for error in errors:
         print(f"FAIL {error}")
-    print(f"{len(expected)} features, {len(covered)} demoed, {len(not_demoed)} not demoed, {len(errors)} problems")
+    counts = f"{len(expected)} features, {len(covered)} demoed, {len(not_demoed)} not demoed"
+    print(f"{counts}, {len(errors)} problems")
     return 1 if errors else 0
 
 

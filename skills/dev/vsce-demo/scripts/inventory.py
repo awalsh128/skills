@@ -3,9 +3,9 @@
 
 usage: inventory.py [extension-dir] [--json]
 
-The ids come from two sources that should agree: `contributes` and `activationEvents` in package.json, and the
-vscode API calls in the source. Each id is a feature that needs a demo scene or an explicit "not demoed" reason
-in demo/COVERAGE.md; `check-coverage.py` enforces that. Standard library only.
+The ids come from two sources that should agree: `contributes` and `activationEvents` in package.json, and
+the vscode API calls in the source. Each id is a feature that needs a demo scene or an explicit "not demoed"
+reason in demo/COVERAGE.md; `check-coverage.py` enforces that. Standard library only.
 """
 import json
 import re
@@ -14,25 +14,102 @@ from pathlib import Path
 
 # Plumbing that is not a feature on its own: commands are covered by their `command:` ids, and the rest only
 # report state to code that is already listed.
-IGNORED = {"registerCommand", "registerTextEditorCommand", "onDidDispose", "onDidReceiveMessage",
-           "onDidChangeViewState", "onDidChangeVisibility", "onDidChangeConfiguration"}
+IGNORED = {
+    "registerCommand",
+    "registerTextEditorCommand",
+    "onDidDispose",
+    "onDidReceiveMessage",
+    "onDidChangeViewState",
+    "onDidChangeVisibility",
+    "onDidChangeConfiguration",
+}
 
-SKIP_DIRS = {"node_modules", "out", "dist", "demo", "test", "tests", "__tests__", ".vscode-test", ".git", "media"}
+SKIP_DIRS = {
+    "node_modules",
+    "out",
+    "dist",
+    "demo",
+    "test",
+    "tests",
+    "__tests__",
+    ".vscode-test",
+    ".git",
+    "media",
+}
 
 # API calls that put something in front of the user. Each becomes `source:<name>`.
 CALLS = [
-    "registerCommand", "registerTextEditorCommand", "createDiagnosticCollection", "createWebviewPanel",
-    "registerWebviewViewProvider", "registerWebviewPanelSerializer", "createTreeView", "registerTreeDataProvider",
-    "createStatusBarItem", "createTestController", "createTextEditorDecorationType", "registerCustomEditorProvider",
-    "registerUriHandler", "registerFileSystemProvider", "registerTaskProvider", "registerTerminalLinkProvider",
-    "registerTerminalProfileProvider", "registerNotebookCellStatusBarItemProvider", "createOutputChannel",
-    "createTerminal", "createChatParticipant", "registerTool", "registerAuthenticationProvider", "createSourceControl",
-    "showInformationMessage", "showWarningMessage", "showErrorMessage", "showQuickPick", "showInputBox",
-    "showOpenDialog", "showSaveDialog", "withProgress",
+    "registerCommand",
+    "registerTextEditorCommand",
+    "createDiagnosticCollection",
+    "createWebviewPanel",
+    "registerWebviewViewProvider",
+    "registerWebviewPanelSerializer",
+    "createTreeView",
+    "registerTreeDataProvider",
+    "createStatusBarItem",
+    "createTestController",
+    "createTextEditorDecorationType",
+    "registerCustomEditorProvider",
+    "registerUriHandler",
+    "registerFileSystemProvider",
+    "registerTaskProvider",
+    "registerTerminalLinkProvider",
+    "registerTerminalProfileProvider",
+    "registerNotebookCellStatusBarItemProvider",
+    "createOutputChannel",
+    "createTerminal",
+    "createChatParticipant",
+    "registerTool",
+    "registerAuthenticationProvider",
+    "createSourceControl",
+    "showInformationMessage",
+    "showWarningMessage",
+    "showErrorMessage",
+    "showQuickPick",
+    "showInputBox",
+    "showOpenDialog",
+    "showSaveDialog",
+    "withProgress",
 ]
-CALL_RE = re.compile(r"\b(" + "|".join(CALLS) + r"|register[A-Z]\w*Provider|registerDebug\w+|onDid[A-Z]\w+)\s*\(")
+CALL_PATTERNS = [*CALLS, r"register[A-Z]\w*Provider", r"registerDebug\w+", r"onDid[A-Z]\w+"]
+CALL_RE = re.compile(r"\b(" + "|".join(CALL_PATTERNS) + r")\s*\(")
 COMMAND_RE = re.compile(r"\bregister(?:Text[Ee]ditor)?Command\(\s*([A-Za-z_][\w.]*|[\"'`][^\"'`]+[\"'`])")
 CONST_RE = re.compile(r"\bconst\s+([A-Za-z_]\w*)\s*(?::\s*[\w.]+)?\s*=\s*[\"'`]([^\"'`]+)[\"'`]")
+
+# Contribution points listed item by item: key -> (id kind, the item field that names it).
+NAMED_CONTRIBUTIONS = {
+    "languages": ("language", "id"),
+    "grammars": ("grammar", "scopeName"),
+    "snippets": ("snippets", "language"),
+    "walkthroughs": ("walkthrough", "id"),
+    "customEditors": ("customEditor", "viewType"),
+    "notebooks": ("notebook", "type"),
+    "notebookRenderer": ("notebookRenderer", "id"),
+    "debuggers": ("debugger", "type"),
+    "taskDefinitions": ("task", "type"),
+    "problemMatchers": ("problemMatcher", "name"),
+    "chatParticipants": ("chatParticipant", "id"),
+    "languageModelTools": ("lmTool", "name"),
+    "themes": ("theme", "label"),
+    "iconThemes": ("iconTheme", "label"),
+    "productIconThemes": ("productIconTheme", "label"),
+    "colors": ("color", "id"),
+    "terminal": ("terminal", "profiles"),
+    "authentication": ("authentication", "id"),
+}
+# Contribution points that manifest_features reads field by field.
+DEDICATED_CONTRIBUTIONS = {
+    "commands",
+    "menus",
+    "keybindings",
+    "configuration",
+    "viewsContainers",
+    "views",
+    "viewsWelcome",
+}
+# Contribution points with nothing of their own to demo.
+SILENT_CONTRIBUTIONS = {"jsonValidation", "configurationDefaults"}
 
 
 def source_files(root: Path):
@@ -40,7 +117,8 @@ def source_files(root: Path):
         parts = set(path.relative_to(root).parts[:-1])
         if parts & SKIP_DIRS or path.name.endswith((".test.ts", ".spec.ts", ".d.ts")) or ".min." in path.name:
             continue
-        if path.relative_to(root).parts[0] in {"src", "lib", "extension"} or len(path.relative_to(root).parts) == 1:
+        relative = path.relative_to(root).parts
+        if relative[0] in {"src", "lib", "extension"} or len(relative) == 1:
             yield path
 
 
@@ -58,13 +136,8 @@ def manifest_features(pkg: dict) -> dict:
             add(f"menu:{menu}:{item.get('command') or item.get('submenu')}", "")
     for item in contributes.get("keybindings", []):
         add(f"keybinding:{item.get('command')}", item.get("key", ""))
-    for key in contributes.get("configuration", {}).get("properties", {}) if isinstance(
-            contributes.get("configuration"), dict) else []:
+    for key in setting_keys(contributes.get("configuration")):
         add(f"setting:{key}", "")
-    if isinstance(contributes.get("configuration"), list):
-        for block in contributes["configuration"]:
-            for key in block.get("properties", {}):
-                add(f"setting:{key}", "")
     for container, items in contributes.get("viewsContainers", {}).items():
         for item in items:
             add(f"viewContainer:{item['id']}", container)
@@ -73,28 +146,39 @@ def manifest_features(pkg: dict) -> dict:
             add(f"view:{item['id']}", container)
     for item in contributes.get("viewsWelcome", []):
         add(f"viewWelcome:{item.get('view')}", "")
-    named = {
-        "languages": ("language", "id"), "grammars": ("grammar", "scopeName"), "snippets": ("snippets", "language"),
-        "walkthroughs": ("walkthrough", "id"), "customEditors": ("customEditor", "viewType"),
-        "notebooks": ("notebook", "type"), "notebookRenderer": ("notebookRenderer", "id"),
-        "debuggers": ("debugger", "type"), "taskDefinitions": ("task", "type"),
-        "problemMatchers": ("problemMatcher", "name"), "chatParticipants": ("chatParticipant", "id"),
-        "languageModelTools": ("lmTool", "name"), "themes": ("theme", "label"), "iconThemes": ("iconTheme", "label"),
-        "productIconThemes": ("productIconTheme", "label"), "colors": ("color", "id"),
-        "terminal": ("terminal", "profiles"), "authentication": ("authentication", "id"),
-    }
     for key, value in contributes.items():
-        if key in {"commands", "menus", "keybindings", "configuration", "viewsContainers", "views", "viewsWelcome"}:
+        if key in DEDICATED_CONTRIBUTIONS:
             continue
-        if key in named and isinstance(value, list):
-            label, field = named[key]
-            for item in value:
-                add(f"{label}:{item.get(field, item.get('label', '?')) if isinstance(item, dict) else item}", "")
-        elif key not in {"jsonValidation", "configurationDefaults"}:
-            add(f"contributes:{key}", "")
+        for feature in other_features(key, value):
+            add(feature, "")
     for event in pkg.get("activationEvents", []):
         add(f"activation:{event}", "")
     return found
+
+
+def setting_keys(configuration) -> list[str]:
+    """Return the setting names in `contributes.configuration`, which is one block or a list of blocks."""
+    blocks = [configuration] if isinstance(configuration, dict) else configuration
+    if not isinstance(blocks, list):
+        return []
+    return [key for block in blocks for key in block.get("properties", {})]
+
+
+def other_features(key: str, value) -> list[str]:
+    """Return the ids for a contribution point that is not read field by field."""
+    if key in NAMED_CONTRIBUTIONS and isinstance(value, list):
+        kind, field = NAMED_CONTRIBUTIONS[key]
+        return [f"{kind}:{item_name(item, field)}" for item in value]
+    if key in SILENT_CONTRIBUTIONS:
+        return []
+    return [f"contributes:{key}"]
+
+
+def item_name(item, field: str):
+    """Name a contributed item by its field, else its label; an item that is not an object names itself."""
+    if not isinstance(item, dict):
+        return item
+    return item.get(field, item.get("label", "?"))
 
 
 def source_features(root: Path):
@@ -104,21 +188,36 @@ def source_features(root: Path):
         for name, value in CONST_RE.findall(path.read_text(errors="replace")):
             constants.setdefault(name, value)
     for path in files:
-        text = path.read_text(errors="replace")
-        for number, line in enumerate(text.splitlines(), 1):
-            if line.lstrip().startswith(("//", "*", "/*")):
-                continue
-            for match in CALL_RE.finditer(line):
-                if match.group(1) in IGNORED:
-                    continue
-                features.setdefault(f"source:{match.group(1)}", []).append(f"{path.relative_to(root)}:{number}")
-            for match in COMMAND_RE.finditer(line):
-                arg = match.group(1)
-                if arg[0] in "\"'`":
-                    registered[arg[1:-1]] = f"{path.relative_to(root)}:{number}"
-                else:
-                    registered[constants.get(arg.split(".")[-1], f"?{arg}")] = f"{path.relative_to(root)}:{number}"
+        for number, line in code_lines(path):
+            where = f"{path.relative_to(root)}:{number}"
+            record_calls(line, where, features)
+            record_commands(line, where, constants, registered)
     return features, registered
+
+
+def code_lines(path: Path):
+    """Yield (line number, line) for each line that does not open as a comment."""
+    for number, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
+        if not line.lstrip().startswith(("//", "*", "/*")):
+            yield number, line
+
+
+def record_calls(line: str, where: str, features: dict):
+    for match in CALL_RE.finditer(line):
+        if match.group(1) not in IGNORED:
+            features.setdefault(f"source:{match.group(1)}", []).append(where)
+
+
+def record_commands(line: str, where: str, constants: dict, registered: dict):
+    for match in COMMAND_RE.finditer(line):
+        registered[command_id(match.group(1), constants)] = where
+
+
+def command_id(argument: str, constants: dict) -> str:
+    """Resolve a registerCommand argument: a string literal, or a constant name marked `?` when unknown."""
+    if argument[0] in "\"'`":
+        return argument[1:-1]
+    return constants.get(argument.split(".")[-1], f"?{argument}")
 
 
 def inventory(root: Path) -> dict:
@@ -131,7 +230,8 @@ def inventory(root: Path) -> dict:
         findings.append(f"command {command} is in the manifest but no registerCommand call was found for it")
     for command, where in sorted(registered.items()):
         if command.startswith("?"):
-            findings.append(f"registerCommand at {where} uses {command[1:]}, which could not be resolved to a string")
+            unresolved = f"registerCommand at {where} uses {command[1:]}"
+            findings.append(f"{unresolved}, which could not be resolved to a string")
         elif command not in contributed:
             findings.append(f"command {command} is registered at {where} but not contributed in package.json")
     return {"features": {**manifest, **sources}, "findings": findings}

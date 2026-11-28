@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """cross-repo-drift: audit and apply. Standard library only; shells out to gh, git and multi-gitter.
 
-Authentication is the gh CLI's: no token is set by hand. Detection, verification and aggregation are plain code, so a clean audit costs no tokens.
+Authentication is the gh CLI's: no token is set by hand. Detection, verification and aggregation are plain
+code, so a clean audit costs no tokens.
 """
 
 import argparse
@@ -73,39 +74,58 @@ def install_hint(name):
         return "brew install lindell/multi-gitter/multi-gitter"
     if mac:
         return f"brew install {name}"
-    managers = {"apt-get": "sudo apt-get install", "dnf": "sudo dnf install", "pacman": "sudo pacman -S",
-                "zypper": "sudo zypper install"}
+    managers = {
+        "apt-get": "sudo apt-get install",
+        "dnf": "sudo dnf install",
+        "pacman": "sudo pacman -S",
+        "zypper": "sudo zypper install",
+    }
     manager = next((m for m in managers if shutil.which(m)), None)
     return f"{managers[manager]} {name}" if manager else f"install {name} with your package manager"
 
 
 def install_multi_gitter():
-    """Download the release for this platform with gh, verify its sha256 and put the binary in ~/.local/bin."""
+    """Download this platform's release with gh, verify its sha256 and put the binary in ~/.local/bin."""
     osname = {"Linux": "Linux", "Darwin": "Darwin"}.get(platform.system())
-    arch = {"x86_64": "x86_64", "amd64": "x86_64", "arm64": "ARM64", "aarch64": "ARM64"}.get(platform.machine())
+    arches = {"x86_64": "x86_64", "amd64": "x86_64", "arm64": "ARM64", "aarch64": "ARM64"}
+    arch = arches.get(platform.machine())
     if not osname or not arch:
         die(f"no prebuilt multi-gitter for {platform.system()} {platform.machine()}; install it yourself")
     with tempfile.TemporaryDirectory(prefix="cross-repo-drift-dl-") as tmp:
-        for pattern in (f"multi-gitter_*_{osname}_{arch}.tar.gz", "checksums.txt"):
-            got = run(["gh", "release", "download", "-R", "lindell/multi-gitter", "--pattern", pattern, "--dir", tmp])
-            if got.returncode:
-                die(f"could not download {pattern}: {got.stderr.strip()}")
-        archive = next(Path(tmp).glob("*.tar.gz"))
-        sums = dict(reversed(line.split()) for line in (Path(tmp) / "checksums.txt").read_text().splitlines()
-                    if len(line.split()) == 2)
-        if sums.get(archive.name) != hashlib.sha256(archive.read_bytes()).hexdigest():
-            die(f"checksum mismatch for {archive.name}; not installing")
-        with tarfile.open(archive) as tar:
-            member = next((m for m in tar.getmembers() if m.isfile() and Path(m.name).name == "multi-gitter"), None)
-            if not member:
-                die("the archive has no multi-gitter binary")
-            INSTALL_DIR.mkdir(parents=True, exist_ok=True)
-            dest = INSTALL_DIR / "multi-gitter"
-            dest.write_bytes(tar.extractfile(member).read())
-            dest.chmod(0o755)
+        archive = download_multi_gitter(Path(tmp), osname, arch)
+        binary = read_multi_gitter(archive)
+        INSTALL_DIR.mkdir(parents=True, exist_ok=True)
+        dest = INSTALL_DIR / "multi-gitter"
+        dest.write_bytes(binary)
+        dest.chmod(0o755)
     print(f"installed multi-gitter {archive.name.split('_')[1]} to {dest} (sha256 verified)")
     if str(INSTALL_DIR) not in os.environ.get("PATH", "").split(os.pathsep):
         print(f"note: {INSTALL_DIR} is not on PATH")
+
+
+def download_multi_gitter(folder, osname, arch):
+    """Download the release archive and checksums into folder; return the archive once its sha256 matches."""
+    for pattern in (f"multi-gitter_*_{osname}_{arch}.tar.gz", "checksums.txt"):
+        command = ["gh", "release", "download", "-R", "lindell/multi-gitter"]
+        got = run([*command, "--pattern", pattern, "--dir", str(folder)])
+        if got.returncode:
+            die(f"could not download {pattern}: {got.stderr.strip()}")
+    archive = next(folder.glob("*.tar.gz"))
+    lines = (folder / "checksums.txt").read_text().splitlines()
+    sums = dict(reversed(line.split()) for line in lines if len(line.split()) == 2)
+    if sums.get(archive.name) != hashlib.sha256(archive.read_bytes()).hexdigest():
+        die(f"checksum mismatch for {archive.name}; not installing")
+    return archive
+
+
+def read_multi_gitter(archive):
+    """Return the bytes of the multi-gitter binary inside a release archive."""
+    with tarfile.open(archive) as tar:
+        files = (m for m in tar.getmembers() if m.isfile())
+        member = next((m for m in files if Path(m.name).name == "multi-gitter"), None)
+        if not member:
+            die("the archive has no multi-gitter binary")
+        return tar.extractfile(member).read()
 
 
 def deps(install):
@@ -124,7 +144,10 @@ def deps(install):
 def need(name):
     """The command to run for a dependency apply needs, or stop with a pointer to `deps`."""
     if not have(name):
-        die(f"{name} is not installed. Run `drift.py deps --install`, or install it yourself: {install_hint(name)}")
+        die(
+            f"{name} is not installed. Run `drift.py deps --install`, "
+            f"or install it yourself: {install_hint(name)}"
+        )
     return name if shutil.which(name) else str(INSTALL_DIR / name)
 
 
@@ -174,7 +197,8 @@ def resolve_picks(spec, repos):
         return [r["name"] for r in repos]
     names = []
     for token in (s.strip() for s in spec.split(",") if s.strip()):
-        names.append(repos[int(token) - 1]["name"] if token.isdigit() and 0 < int(token) <= len(repos) else token)
+        is_pick = token.isdigit() and 0 < int(token) <= len(repos)
+        names.append(repos[int(token) - 1]["name"] if is_pick else token)
     return names
 
 
@@ -329,7 +353,8 @@ def plan_jobs(items):
         if repo["status"] == "unclassified" or not ctype or not finding.get("fixable", True):
             skipped.append((repo["repo"], finding["rule"]))
             continue
-        job = groups.setdefault((repo["repo"], finding["category"]), {"repo": repo, "ctype": ctype, "findings": []})
+        key = (repo["repo"], finding["category"])
+        job = groups.setdefault(key, {"repo": repo, "ctype": ctype, "findings": []})
         job["findings"].append(finding)
     jobs = []
     for (_, category), job in groups.items():
@@ -341,7 +366,9 @@ def plan_jobs(items):
             title = f"{job['ctype']}: fix {len(findings)} {category} findings"
         body = "Fixes from the standards source, opened by cross-repo-drift:\n\n" + "\n".join(
             f"- `{f['rule']}`: {f['message']} ({f['path']})" for f in findings)
-        jobs.append({"repo": job["repo"], "category": category, "rules": rules, "title": title[:120], "body": body})
+        jobs.append(
+            {"repo": job["repo"], "category": category, "rules": rules, "title": title[:120], "body": body}
+        )
     return jobs, skipped
 
 
@@ -370,7 +397,8 @@ def apply(args):
         if args.dry_run:
             command.append("--dry-run")
         print("+", shlex.join(command))
-        subprocess.run(command, env={**os.environ, **token, "DRIFT_RULES": ",".join(job["rules"])}, check=False)
+        env = {**os.environ, **token, "DRIFT_RULES": ",".join(job["rules"])}
+        subprocess.run(command, env=env, check=False)
 
 
 def verify(root, rule, attempt):
@@ -396,7 +424,8 @@ def fix_and_verify():
     The rules arrive comma-separated in DRIFT_RULES because multi-gitter would read a --rule flag as its own.
     Each rule is fixed with DRIFT_RULE set, and the change is kept only if every rule then passes check.
     """
-    rules = [r for r in (os.environ.get("DRIFT_RULES") or "").split(",") if r] or die("DRIFT_RULES is not set")
+    requested = os.environ.get("DRIFT_RULES") or ""
+    rules = [r for r in requested.split(",") if r] or die("DRIFT_RULES is not set")
     for rule in rules:
         result = run(shlex.split(C.FIX_CMD), cwd=".", env={"DRIFT_RULE": rule})
         if result.returncode:
