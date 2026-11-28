@@ -29,7 +29,8 @@ LABEL = "cross-repo-drift"
 # Used when a repo's overrides file does not name an integration branch and the repo has no staging branch.
 INTEGRATION_BRANCH = "staging"
 
-# Each rule category maps to one fixed commit type. A category not listed here is never applied or auto-merged.
+# Each rule category maps to one fixed commit type. A category not listed here is never applied or
+# auto-merged.
 CATEGORY_COMMIT_TYPES = {
     "pin": "ci",
     "workflow-syntax": "ci",
