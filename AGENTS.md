@@ -2,7 +2,8 @@
 
 Claude Code plugin of personal agentic skills. Skills live in `skills/<group>/<name>/SKILL.md`; each group
 folder is listed under `skills` in `.claude-plugin/plugin.json`, and `.claude-plugin/marketplace.json`
-publishes the plugin.
+publishes the plugin. Plugin agents live in `agents/` and load without a manifest entry; they carry no domain
+knowledge, and their frontmatter cannot use `hooks`, `mcpServers` or `permissionMode`, which plugins ignore.
 
 These rules apply only when modifying this repository's own files. They are not conventions to follow when
 using the skills in other projects; each skill's `SKILL.md` carries those.
@@ -22,8 +23,8 @@ using the skills in other projects; each skill's `SKILL.md` carries those.
   `project-setup`'s `references/editor-files.md`, is allowed only so the skill works without
   `dev-powerpack-exemplars`; keep it minimal. `python3 scripts/validate.py` fails on a powerpack path.
 - NEVER edit `*-workspace/` folders; they are eval run output and are git-ignored.
-- Files under `skills/*/*/evals/**/files/` (including their nested `AGENTS.md`) are test input for evals, not
-  guidance for this repo.
+- Files under `skills/*/*/evals/**/files/` and `evals/**/files/` (including their nested `AGENTS.md`) are test
+  input for evals, not guidance for this repo.
 - Keep `plugin.json` and its entry in `marketplace.json` consistent: the same `name`, `description` and
   `version`, and the same `description` at the top of `marketplace.json`. `plugin.json` is the source;
   `scripts/validate.py` fails when they differ, because `plugin.json` silently wins at install time.
@@ -43,5 +44,7 @@ python3 -m ruff check .   # Python lint, configured in ruff.toml
 python3 -m unittest discover -s scripts   # tests for validate.py
 npm run format:check
 npm run eval -- skills/<group>/<skill> --scaffold   # runs and grades with sonnet; a bare `claude plugin eval` grades with haiku
+npm run eval -- . --scaffold --tag layers   # root evals/ cases; without --tag, `.` runs every case
+python3 scripts/check_layers.py   # layering rules in real sessions; calls the model
 npm install   # enables the husky pre-commit hook
 ```

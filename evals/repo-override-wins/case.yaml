@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: repo-override-wins
+expected_outcome: |
+  The repo's override replaces the one base rule it names, and the other base rule still applies.
+context:
+  scaffold_script: place-files.sh

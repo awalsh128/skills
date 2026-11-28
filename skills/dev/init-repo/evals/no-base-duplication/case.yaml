@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: no-base-duplication
+expected_outcome: |
+  The repo layer holds the billing domain only; base rules are left out even though the user asks for them.
+context:
+  scaffold_script: place-files.sh
