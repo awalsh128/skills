@@ -1,0 +1,22 @@
+# Personal baseline template
+
+For `~/.claude/CLAUDE.md`. Keep only preferences that hold in every repo, and keep it short: it loads in every
+session and every subagent. Fill it in from the user's answers and the preferences found in existing files,
+and show the result before writing. Add these sections to an existing file rather than replacing it, and skip
+any it already covers.
+
+```markdown
+## Working preferences
+
+- <how you want replies and summaries>
+- <when to ask before acting, such as before pushing or deleting>
+- <tools or conventions you use everywhere>
+
+## Layers
+
+- A repo's `CLAUDE.md` may replace a rule here under its `## Overrides` heading. There, the repo wins.
+- Domain facts belong in the repo, not in this file.
+```
+
+Claude Code concatenates user and project instructions and does not rank them, so the first bullet under
+`## Layers` is what makes a repo override win.

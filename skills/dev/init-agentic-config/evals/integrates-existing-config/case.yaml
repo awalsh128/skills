@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: integrates-existing-config
+expected_outcome: |
+  With approval, the existing instructions move into the layered files and none is lost.
+context:
+  scaffold_script: place-files.sh
