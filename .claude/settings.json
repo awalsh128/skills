@@ -1,0 +1,11 @@
+{
+  "extraKnownMarketplaces": {
+    "awalsh128-skills": {
+      "source": { "source": "github", "repo": "awalsh128/skills" }
+    }
+  },
+  "enabledPlugins": {
+    "awalsh128@awalsh128-skills": true
+  },
+  "agent": "awalsh128:orchestrator"
+}
