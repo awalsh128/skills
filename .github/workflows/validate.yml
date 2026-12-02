@@ -31,6 +31,8 @@ jobs:
         run: python3 -m ruff check .
       - name: Test the validator
         run: python3 -m unittest discover -s scripts
+      - name: Test the cleanup-branches script
+        run: python3 -m unittest discover -s skills/github/cleanup-branches/scripts
       - name: Check manifests and skills
         run: python3 scripts/validate.py
 
