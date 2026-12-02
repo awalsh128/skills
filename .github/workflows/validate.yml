@@ -33,6 +33,8 @@ jobs:
         run: python3 -m unittest discover -s scripts
       - name: Test the cleanup-branches script
         run: python3 -m unittest discover -s skills/github/cleanup-branches/scripts
+      - name: Test the cross-repo-drift script
+        run: python3 -m unittest discover -s skills/github/cross-repo-drift/scripts
       - name: Check manifests and skills
         run: python3 scripts/validate.py
 
