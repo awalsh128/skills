@@ -217,6 +217,7 @@ class CleanupTest(unittest.TestCase):
             "closed PR": {"merged": False},
             "fork's same-named head": {"repo": "someone/demo"},
             "merged into a feature branch": {"base": "other-feature"},
+            "merged into an archive branch": {"base": "archive/old"},
         }
         shas = {case: self.world.branch(f"feat{number}") for number, case in enumerate(cases)}
         self.world.pulls = [
@@ -253,6 +254,22 @@ class CleanupTest(unittest.TestCase):
         for name in names:
             with self.subTest(name):
                 self.assert_both_kept(name)
+
+    def test_apply_archive_branch_with_tip_in_default_branch_keeps(self):
+        self.world.git("branch", "archive/v1", "main")
+        self.world.git("push", "origin", "archive/v1")
+
+        self.world.run("--apply")
+
+        self.assert_both_kept("archive/v1")
+
+    def test_apply_approved_archive_branch_keeps(self):
+        sha = self.world.branch("archive/v1")
+        approvals = ["--approved", f"local:archive/v1@{sha}", "--approved", f"origin:archive/v1@{sha}"]
+
+        self.world.run("--apply", *approvals)
+
+        self.assert_both_kept("archive/v1")
 
     def test_apply_open_pr_head_or_base_keeps(self):
         for role in ("head", "base"):
