@@ -5,3 +5,6 @@ __pycache__/
 
 # plugin eval run output
 **/evals/results/
+
+# local work state
+/PLAN.md

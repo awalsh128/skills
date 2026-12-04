@@ -13,6 +13,7 @@ A Claude Code plugin of personal agentic skills, with the base agents that work 
 ## Plan
 
 - `PLAN.md` is the source of truth for work state. Read it at the start.
+- `PLAN.md` is local and git-ignored. Do not commit it.
 - The main session updates it after each step. Subagents don't edit it.
 - When compacting, keep the checklist state: done, in progress and blocked items.
 
