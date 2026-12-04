@@ -26,6 +26,8 @@ PROTECTED_PREFIXES = (
     *("dependabot/", "_reserve/", "release/", "release-", "releases/", "stable/", "support/"),
     *("maint/", "maintenance/"),
 )
+# Never deleted, but unlike a long-lived branch, a merge into one does not prove the work landed.
+ARCHIVE_PREFIX = "archive/"
 # main-2, staging-2, and version lines such as v2, 1.x or v1.4.
 PROTECTED_PATTERN = re.compile(r"(main|master|staging)-\d+|v\d+(\.(\d+|x))*|\d+(\.(\d+|x))+")
 GIT_ENV_TO_DROP = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_NAMESPACE")
@@ -291,7 +293,8 @@ def is_long_lived(name: str, default_branch: str) -> bool:
 
 def protection(repo: Repo, branch: Branch) -> str | None:
     """Why this branch is never deleted, even with approval."""
-    if is_long_lived(branch.name, repo.default_branch):
+    is_archive = branch.name.lower().startswith(ARCHIVE_PREFIX)
+    if is_archive or is_long_lived(branch.name, repo.default_branch):
         return "long-lived or reserved name"
     for pull in repo.pulls:
         if pull.is_open and branch.name in (pull.head_ref, pull.base_ref):
