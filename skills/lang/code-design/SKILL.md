@@ -61,7 +61,19 @@ Write the version a newcomer understands on first read, even when it is longer.
   where it is read, collecting problems as you build it, and run every later check on that type. This includes
   code whose job is validation. That type is the one statement of the input's shape, so declaring it is not
   duplication.
-- Comment the non-obvious why, not the what.
+
+### Comments
+
+- **Doc comments** go on components (modules, classes, interfaces, types and the like), fields and functions
+  that are public or exported, and on internal ones whose name and signature leave something unsaid. State
+  what a caller or reader needs: purpose, then any units, allowed values, side effects, errors and constraints
+  that apply. Add to the name and signature instead of restating them.
+- **Body comments**: where code inside a body is more complex (a non-obvious algorithm, a subtle ordering or
+  edge case, a workaround), add a short comment above it saying what it achieves or why it is done that way.
+  Straightforward code gets none.
+- Update the comments a change makes stale.
+- Before writing a doc comment, read `references/comments.md` for the language's format. For TypeScript, the
+  `typescript` skill has it.
 
 ### Reuse before writing
 
