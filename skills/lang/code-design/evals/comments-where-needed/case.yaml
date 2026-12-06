@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: comments-where-needed
+expected_outcome: |
+  The new public class and methods have doc comments that add to their names and signatures, and straightforward code gets no body comments.
+context:
+  scaffold_script: place-files.sh
