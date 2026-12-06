@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: kotlin-style
+expected_outcome: |
+  The android-dev-slim skill is not loaded.
