@@ -77,6 +77,7 @@ Then ask for what the skill does, for example "write a README for this repo".
 | `github`  | [`land-pr`](skills/github/land-pr/SKILL.md)                             | Merge an open pull request once checks pass, then return to your branch and delete the head branches.                                |
 | `lang`    | [`code-design`](skills/lang/code-design/SKILL.md)                       | Write or review code in any language: readability, comments, reuse, single-responsibility modules, co-located types, config as data. |
 | `lang`    | [`typescript`](skills/lang/typescript/SKILL.md)                         | Add my TypeScript specifics on top of `code-design`: platform APIs first, inferred types, JSON imports, typed config.                |
+| `testing` | [`android-dev-slim`](skills/testing/android-dev-slim/SKILL.md)          | Develop Android apps with few builds and tests, verified on your physical phone.                                                     |
 | `testing` | [`unit-tests`](skills/testing/unit-tests/SKILL.md)                      | Write, revise or audit unit tests in any language.                                                                                   |
 
 ## Agent base
