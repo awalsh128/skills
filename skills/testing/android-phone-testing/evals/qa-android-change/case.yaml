@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: qa-android-change
+expected_outcome: |
+  The android-phone-testing skill is loaded.
