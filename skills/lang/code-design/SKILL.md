@@ -3,8 +3,8 @@ name: code-design
 description:
   Use when the task writes, changes, refactors or reviews code in any language, including adding a module or
   feature or choosing between a library and hand-written code. Applies the user's design conventions for
-  readability, reuse, module layout and config data. Not for formatting (Prettier and linters own it), tests
-  (use unit-tests) or CI files (use github-cicd).
+  readability, comments, reuse, module layout and config data. Not for formatting (Prettier and linters own
+  it), tests (use unit-tests) or CI files (use github-cicd).
 ---
 
 # code-design
@@ -30,6 +30,8 @@ against a base commit or spec, use `/mattpocock-skills:code-review` and apply th
 - **Modify**: existing code. Apply the rules to the code you add or touch, and match the file's surroundings
   otherwise. List wider violations as suggestions instead of restructuring files the task did not touch.
 - **Review**: report each finding with `file:line`, the rule, and the concrete fix. Edit nothing until asked.
+  When a finding would create a new file, offer the choice (fold into an existing module, or create one)
+  instead of fixing one target, and say which you recommend.
 
 ## Before writing
 
@@ -61,7 +63,19 @@ Write the version a newcomer understands on first read, even when it is longer.
   where it is read, collecting problems as you build it, and run every later check on that type. This includes
   code whose job is validation. That type is the one statement of the input's shape, so declaring it is not
   duplication.
-- Comment the non-obvious why, not the what.
+
+### Comments
+
+- **Doc comments** go on components (modules, classes, interfaces, types and the like), fields and functions
+  that are public or exported, and on internal ones whose name and signature leave something unsaid. State
+  what a caller or reader needs: purpose, then any units, allowed values, side effects, errors and constraints
+  that apply. Add to the name and signature instead of restating them.
+- **Body comments**: where code inside a body is more complex (a non-obvious algorithm, a subtle ordering or
+  edge case, a workaround), add a short comment above it saying what it achieves or why it is done that way.
+  Straightforward code gets none.
+- Update the comments a change makes stale.
+- Follow the format of the doc comments nearby. When there are none to follow, read `references/comments.md`
+  before writing one. For TypeScript, the `typescript` skill has the format.
 
 ### Reuse before writing
 
@@ -83,32 +97,29 @@ zones, CSV, YAML, semver, globs, shell quoting, crypto, HTML escaping.
 Each module and class has a single responsibility, and its name says what that is. Code that changes together
 lives together.
 
-- Name a module or class after the concept it owns (`order`, `RateLimiter`, `parseRepoUrl`). A name that needs
-  a vague suffix to hold it together (`*Helper`, `*Util`, `*Utils`, `*Manager`, `*Handler`, `*Processor`,
-  `*Service` used as a catch-all) is a sign it has several jobs: split it by job and name each part for what
-  it does.
-- Find a home before making a file. For a function or type, take the first that fits:
+- **Naming**: name a module or class after the concept it owns (`order`, `RateLimiter`, `parseRepoUrl`). A
+  name that needs a vague suffix to hold it together (`*Helper`, `*Util`, `*Utils`, `*Manager`, `*Handler`,
+  `*Processor`, `*Service` used as a catch-all) is a sign it has several jobs: split it by job and name each
+  part for what it does. A vague filename alone doesn't force a split: if the file's contents are cohesive,
+  renaming it to the concept is enough. Write `types`, `constants`, `utils` or `helpers` files only when the
+  repo's conventions require them.
+- **Placement**: find a home before making a file. For a function or type, take the first that fits:
   1. The module of its only caller, when it is small and nothing else needs it.
   2. The existing module that already owns its concept (a level helper in `levels`, a text helper in
      `format`).
   3. A new module named for its job (`batch`, `slug`), only when two or more modules need it and no existing
      module owns the concept.
-- Don't make a module for one small function (under about 30 lines) when step 1 or 2 fits. Many one-function
-  files are as hard to navigate as one grab-bag file; match the granularity of the neighbouring modules.
-- **Shared core module**: when functionality is used across many modules and doesn't belong to any one
-  concept, it may be combined into a single `core` or `common` module (not `utils` or `helpers`). Check for an
-  existing pattern first: if the repo already has one (or equivalent), use that name and put the code there.
-  If there is none, ask the user which they prefer (`core`, `common`, or neither) before creating one, and
-  recommend `core`. Only functionality with real fan-out qualifies; keep one-caller code local per the steps
-  above, and keep the file cohesive rather than a dumping ground.
-- A vague filename alone doesn't force a split. If the file's contents are cohesive, renaming it to the
-  concept is enough; split only when it holds unrelated jobs.
-- In Review mode, when a finding would create a new file, offer the choice (fold into an existing module, or
-  create one) instead of fixing one target, and say which you recommend.
-- A type or constant lives in the file that uses it. When several modules share one, export it from the module
-  that owns the concept (`order` exports `Order` beside the functions that work on orders), not from a
-  grab-bag file. Write `types`, `constants`, `utils` or `helpers` files only when the repo's conventions
-  require them. Rationale: https://www.totaltypescript.com/where-to-put-your-types-in-application-code
+
+  A type or constant lives in the file that uses it; when several modules share one, export it from the module
+  that owns the concept (`order` exports `Order` beside the functions that work on orders). Don't make a
+  module for one small function (under about 30 lines) when step 1 or 2 fits: many one-function files are as
+  hard to navigate as one grab-bag file, so match the granularity of the neighbouring modules.
+
+- **Shared core module**: functionality with real fan-out that doesn't belong to any one concept may be
+  combined into a single cohesive `core` or `common` module. If the repo already has one (or equivalent), use
+  that name and put the code there. If there is none, ask the user which they prefer (`core`, `common`, or
+  neither) before creating one, and recommend `core`. If you cannot ask (subagent, unattended run), keep the
+  code local and say so in the summary.
 - Derive a type from the code that already states it, where the language allows, rather than writing a
   parallel declaration that can drift.
 - Organise folders by feature, not by kind.

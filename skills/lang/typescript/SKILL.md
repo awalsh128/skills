@@ -9,9 +9,9 @@ description:
 # typescript
 
 This skill applies the user's TypeScript conventions. They are opinions: follow them even where common advice
-differs. Use the `code-design` skill alongside it for readability, reuse, module layout and config data; this
-skill adds only what is specific to TypeScript. A more specific skill (for example `github-ts-action`) layers
-on top of this one.
+differs. Use the `code-design` skill alongside it for readability, comments, reuse, module layout and config
+data; this skill adds only what is specific to TypeScript. A more specific skill (for example
+`github-ts-action`) layers on top of this one.
 
 ## Precedence
 
@@ -38,17 +38,27 @@ The platform already parses and formats most things; reach for these before a re
 
 ### Types and modules
 
-- Infer types where the code already says them (`ReturnType`, `typeof`, `satisfies`) rather than writing a
-  parallel interface that can drift.
-- Name the shared core module `core.ts` or `common.ts`, as `code-design` describes.
-- Write `types.ts`, `constants.ts`, `utils.ts` or `helpers.ts` only when the repo's conventions require them.
+- Derive types with `ReturnType`, `typeof` and `satisfies`.
+- The shared core module is `core.ts` or `common.ts`.
+
+### Comments
+
+`code-design` says what gets a comment. The format follows the Google guide
+(https://google.github.io/styleguide/tsguide.html#comments-documentation):
+
+- `/** JSDoc */` for what users of the code read; `//` for implementation notes, repeated on each line of a
+  longer one.
+- JSDoc is Markdown, so write lists as Markdown lists. Put it before any decorator.
+- Start a function's description with a third-person verb (`Returns`). Add `@param` and `@return` only when
+  they say more than the name and type do, each tag on its own line.
+- Leave types to the TypeScript annotations rather than repeating them in JSDoc.
 
 ### JSON and config
 
 - Import JSON with `resolveJsonModule` (and `with { type: "json" }` under Node ESM) so TypeScript infers its
   type.
-- For configuration that needs comments, use a typed `.ts` config (`export default { ... } satisfies Config`)
-  or JSONC.
+- A typed code config is `export default { ... } satisfies Config`; the JSON format that allows comments is
+  JSONC.
 
 ### Type safety and async
 
