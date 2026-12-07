@@ -34,7 +34,8 @@ commits the pull request never got.
 3. **Wait for checks.** Skip this when the user said queue or auto-merge: GitHub waits for the required checks
    itself. Otherwise `gh pr checks <n> --watch --fail-fast`. On a failure, stop and show the failing check and
    its log tail. Never merge past a failing or missing required check, never use `--admin`, and never edit
-   branch protection. If the pull request has no checks at all, say so before merging.
+   branch protection. If the pull request has no checks at all, say so before merging. Don't rerun the suite
+   locally; for an agent-delivered pull request, run the pre-merge checks in `lean-delivery` here.
 4. **Merge.** `gh pr merge <n> --squash`, leaving the title as the commit subject. If the user said queue or
    auto-merge, add `--auto`, report that it is queued, and stop: cleanup waits until the pull request is
    merged. Don't pass `--delete-branch`; deletion is step 6, after verification.

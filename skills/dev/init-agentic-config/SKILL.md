@@ -41,7 +41,8 @@ Set up layered agent configuration, or fold an existing one into it:
    - What the repo is for, and the terms a newcomer gets wrong
    - Rules that must always hold, and the mistakes that have happened
    - Rules that apply to some paths only
-   - The command that proves a change works
+   - The command that proves a change works, and where the full suite runs (CI on each pull request, or only
+     locally)
    - Any base rule this repo needs to replace
    - The first plan items, each with its acceptance check
    - Whether sessions here start as the orchestrator
