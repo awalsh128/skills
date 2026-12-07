@@ -1,10 +1,11 @@
 ---
 name: android-dev-slim
 description:
-  Use when a task builds, installs, runs, reviews or QAs an Android app, or the user says "push it to my
-  phone". Keeps Android development light on this machine, with few and narrow builds and tests, and
-  verification on the user's physical phone over adb, with no emulator or Playwright unless asked. Not for
-  general Android coding style, Gradle build performance investigation or store publishing.
+  Use before any Android build, test, install or run step (./gradlew assemble or test, connected tests, adb
+  install, adb shell, starting or killing an emulator, launching an APK), for Android QA, for a long
+  simulation or tuner in an Android project, or when the user says "push it to my phone". Keeps builds and
+  tests few and narrow and verifies on the user's phone over adb. Not for general Android coding style, Gradle
+  build performance investigation or store publishing.
 ---
 
 # android-dev-slim
