@@ -63,6 +63,8 @@ Write the version a newcomer understands on first read, even when it is longer.
   where it is read, collecting problems as you build it, and run every later check on that type. This includes
   code whose job is validation. That type is the one statement of the input's shape, so declaring it is not
   duplication.
+- **Spaced declarations.** Separate declarations a reader scans one at a time with one empty line: each
+  command-line argument (argparse `add_argument`, cobra flags) and each subcommand's block.
 
 ### Comments
 
