@@ -14,9 +14,13 @@ Spend as little of this machine as the task allows: build less, test less, run o
 Verify on the connected phone over adb. Use an emulator (QEMU) or Playwright only when the user explicitly
 asks for one.
 
-The phone is the user's own. Ask before you uninstall, clear app data (`pm clear`) or clear logs
-(`logcat -c`). Drive only the app under test, and restore every phone or app setting you change (read the old
-value first).
+The phone is the user's own. Check it read-only: leave system settings (auto-rotate, font scale) as they are
+unless asked. Ask before you uninstall, clear app data (`pm clear`) or clear logs (`logcat -c`). Drive only
+the app under test, and restore every app setting you change, such as `cmd locale set-app-locales` (read the
+old value first).
+
+Everything you start ends by the end of your turn: builds, emulators, servers, browser tabs, watchers and wait
+loops. Before you report, check for any you started and stop them.
 
 ## 1. Find the phone
 
@@ -41,8 +45,17 @@ reports blocked instead. Waiting for the user is the only fallback.
   CI files or test sources. If you cannot tell, build.
 - **Narrow:** build only the module and variant needed (`:app:assembleDebug`, `:app:assembleDemoDebug`), never
   `build`, a bare `assemble` or `clean` unless the task needs it.
-- **One heavy run at a time:** check `pgrep -af 'gradlew|playwright|vitest|tsc'` and wait for any other build
-  or test run. This covers tests too.
+- **One heavy run at a time:** across the whole machine, every agent and worktree, not only yours. This covers
+  tests too. Check with a bracketed pattern, so the check does not match its own shell or another agent's wait
+  loop, and give the wait a deadline. Write the bare tool names nowhere else in the waiting command, and treat
+  a match whose command line is a `while pgrep` loop as a waiter, not a build.
+
+  ```bash
+  timeout 1800 sh -c 'while pgrep -af "[g]radlew|[p]laywright|[v]itest|[t]sc " >/dev/null; do sleep 30; done'
+  ```
+
+- **One change per build:** build, verify and install each change as soon as it is ready, rather than batching
+  several into one long build.
 - **Modest:** run under `nice -n 10`, with `--priority=low` (`nice` does not reach a daemon that is already
   running) and `--max-workers=2`. Reuse the daemon. Keep `JAVA_HOME` the same between runs and pass no new JVM
   or heap arguments, since either can start another daemon. Do not edit the repo's or the user's Gradle config
@@ -51,6 +64,11 @@ reports blocked instead. Waiting for the user is the only fallback.
 ```bash
 JAVA_HOME="$JDK" ANDROID_HOME="$SDK" nice -n 10 ./gradlew --priority=low --max-workers=2 :app:assembleDebug
 ```
+
+- **Disk:** keep the newest few APK copies you made and delete the rest. Keep Gradle's shared cache; clearing
+  it makes the next build download and rebuild everything.
+- **Committed work:** before you report that a commit builds or works, check `git status` for untracked files
+  (`git commit -a` skips them) and build the commit from a clean checkout, such as a fresh worktree.
 
 ## 3. Test
 
@@ -61,6 +79,14 @@ tests before anything on the phone.
 ./gradlew :app:testDebugUnitTest --tests 'com.example.FooTest'   # module, variant and class
 ```
 
+Run a search, simulation or tuner (balance tuning, fuzzing) once per task, on one core, at the lowest
+priority, under a hard time limit. When it is stopped or times out, report the result and wait for the user
+before you run it again.
+
+```bash
+timeout 600 taskset -c 0 nice -n 19 <command>   # also set the tool's own thread count to 1
+```
+
 Run instrumented tests (`connected<Variant>AndroidTest`) only for behavior that needs a device, and ask first,
 because Gradle may uninstall the app afterwards and erase its data. Run the full suite only when the user asks
 or the repo's instructions require it.
@@ -69,18 +95,18 @@ or the repo's instructions require it.
 
 ```bash
 "$SDK"/build-tools/<version>/aapt2 dump packagename "$APK"   # gives $PKG
-adb -s "$S" shell "date '+%F %T'"                            # note it before installing
+adb -s "$S" shell "date +'%m-%d %H:%M:%S.000'"              # $T, noted before installing
 adb -s "$S" install -r "$APK"
 adb -s "$S" shell dumpsys package "$PKG" | grep lastUpdateTime
 adb -s "$S" shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER "$PKG"
 adb -s "$S" shell am start -W -n "$COMPONENT"                # last line of the command above
 adb -s "$S" shell pidof "$PKG"
 adb -s "$S" shell dumpsys activity activities | grep topResumedActivity
-adb -s "$S" logcat -b crash -d -t 100
+adb -s "$S" logcat -b crash -d -T "$T"                       # crashes since $T, log left intact
 ```
 
-Done when `lastUpdateTime` is later than the noted time, `am start` prints `Status: ok`, the app has a pid and
-is the top activity, and the crash log has no new entry for it. If the install fails (signature mismatch,
+Done when `lastUpdateTime` is later than `$T`, `am start` prints `Status: ok`, the app has a pid and is the
+top activity, and the crash log since `$T` has no entry for it. If the install fails (signature mismatch,
 version downgrade), report the error and ask; the usual fix, uninstalling, erases the app's data.
 
 ## 5. Drive the app
@@ -97,7 +123,21 @@ adb -s "$S" shell input text 'two%swords'          # %s is a space
 adb -s "$S" shell input keyevent KEYCODE_BACK
 ```
 
-## 6. Report
+## 6. Emulator, only when asked
+
+Run one, headless and on fewer cores, and stop it as soon as the check is done. If it dies early, look for a
+CPU or time limit set on this machine before you debug the harness. Other agents may run emulators too, so
+note your own emulator's serial from `adb devices` right after it boots and kill only that one. Before you end
+your turn, check that no emulator you started is still running.
+
+```bash
+emulator -avd "$AVD" -no-window -no-audio -no-boot-anim -cores 2 &
+adb devices                       # note the new emulator-NNNN serial as yours
+adb -s emulator-NNNN emu kill     # your serial, not another agent's
+```
+
+## 7. Report
 
 List what you checked on the phone and what you did not. You cannot hear audio or judge touch feel, so ask the
-user to check those. TalkBack and the largest text size count as unchecked unless you tested them.
+user to check those. Test audio muted or headless, so nothing plays aloud on this machine. TalkBack and the
+largest text size count as unchecked unless you tested them.
