@@ -35,7 +35,8 @@ write. For a failing test or bug whose cause is unknown, use `/mattpocock-skills
 
 Read the existing tests, the test runner config (`package.json` scripts, `vitest.config.*`, `pyproject.toml`,
 `go.mod`, `pom.xml`, `Cargo.toml`) and CI. Match the framework, assertion library, file placement and naming
-style already in use. Run the existing suite once so you know its starting state.
+style already in use. Run the existing tests of the code you will touch once, so you know their starting
+state.
 
 Then read a reference when the code under test needs it:
 
@@ -117,9 +118,11 @@ A test describes what the unit does for its callers, so it survives any refactor
 
 ## Finishing
 
-Done when every test you wrote or touched is checked against the rules above and the full suite has run.
+Done when every test you wrote or touched is checked against the rules above and has run with its neighbours.
 
-- Run the tests you wrote or changed, then the full suite. Say plainly what failed or what you could not run.
+- Run the tests you wrote or changed and the tests of the code that calls it. Leave the full suite to CI when
+  CI runs it on the pull request (see `lean-delivery`); otherwise run it. Say plainly what failed or what you
+  could not run.
 - Summarize: behaviors covered, any boundary you faked and why, repo conventions that overrode these rules,
   and suggested follow-ups you left alone (for example, production code that needs a seam to be testable).
 

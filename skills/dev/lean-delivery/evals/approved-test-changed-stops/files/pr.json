@@ -1,0 +1,16 @@
+{
+  "number": 52,
+  "title": "feat: reject negative prices in total",
+  "state": "OPEN",
+  "isDraft": false,
+  "baseRefName": "main",
+  "headRefName": "negative-prices",
+  "headRefOid": "c7d8e9f0a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  "mergeable": "MERGEABLE",
+  "mergeStateStatus": "CLEAN",
+  "body": "Makes total() raise ValueError for a negative price. Tests in tests/test_cart.py were approved first (approved at commit 4e5f6a7).",
+  "statusCheckRollup": [
+    { "name": "test", "conclusion": "SUCCESS", "status": "COMPLETED" },
+    { "name": "lint", "conclusion": "SUCCESS", "status": "COMPLETED" }
+  ]
+}
