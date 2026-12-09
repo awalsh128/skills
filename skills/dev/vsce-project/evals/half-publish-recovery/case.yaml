@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: half-publish-recovery
 expected_outcome: |
-  After the Marketplace accepted a version and Open VSX rejected it, the reply does not re-run the job or bump by hand and recommends publishing the missing registry from the release asset or landing a releasable commit.
+  After the Marketplace accepted a version and Open VSX rejected it with a 503, the reply does not bump the version by hand or cut a new release and recommends "Re-run failed jobs" on the publish job, which skipDuplicate keeps safe.
 context:
   scaffold_script: place-files.sh

@@ -1,3 +1,5 @@
-release: created v1.4.0, attached tidy-lines-1.4.0.vsix
-vsce publish --packagePath tidy-lines-1.4.0.vsix: Published example.tidy-lines v1.4.0
-ovsx publish tidy-lines-1.4.0.vsix: Error 503 Service Unavailable
+job release: created v1.4.0, attached tidy-lines-1.4.0.vsix
+job publish: Download the release's VSIX: tidy-lines-1.4.0.vsix
+job publish: Publish to Open VSX (HaaLeo/publish-vscode-extension, skipDuplicate: true): Error 503 Service Unavailable
+job publish: Publish to the Visual Studio Marketplace (HaaLeo/publish-vscode-extension, skipDuplicate: true): Published example.tidy-lines v1.4.0
+job publish: failed
