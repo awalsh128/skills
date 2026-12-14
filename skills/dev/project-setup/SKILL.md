@@ -28,7 +28,8 @@ Common to every stack:
 
 Node projects add (see Step 5):
 
-- **Prettier owns formatting**, with `trailingComma: es5`, `proseWrap: always` and `prettier-plugin-padding-lines`.
+- **Prettier owns formatting**, with `trailingComma: es5`, `proseWrap: always` and
+  `prettier-plugin-padding-lines`.
 - **husky pre-commit** runs the format check.
 - **The lock file stays in sync.** The same hook checks that the lock file matches `package.json`, so a
   dependency edited in by hand can't be committed without its lock entry and then fail `npm ci` in CI.
@@ -39,9 +40,9 @@ Non-Node stacks get their formatter and a plain git hook from `references/stacks
 
 1. **Detect.** Read what exists before writing: `.vscode/`, `.cursor/`, `.editorconfig`, `.prettierrc*`,
    `.husky/`, ESLint config, and the manifest that names the stack (`package.json`, `pyproject.toml`,
-   `go.mod`, `Cargo.toml`, `*.csproj`, `build.gradle.kts`). Cursor and VS Code share `.vscode/`; `.cursor/` only
-   tells you which one the user runs. If the stack isn't evident (empty repo), ask what it will be instead of
-   guessing.
+   `go.mod`, `Cargo.toml`, `*.csproj`, `build.gradle.kts`). Cursor and VS Code share `.vscode/`; `.cursor/`
+   only tells you which one the user runs. If the stack isn't evident (empty repo), ask what it will be
+   instead of guessing.
 2. **Find the defaults.** If the `dev-powerpack-exemplars` skill is available, use it for the common and
    language templates of this stack; they are the defaults, and they change, so don't work from memory.
    Otherwise use `references/editor-files.md`.
@@ -57,28 +58,40 @@ Non-Node stacks get their formatter and a plain git hook from `references/stacks
    runs `npm run format:check` and `npm ci --dry-run --ignore-scripts`. Add dependencies with `npm install`,
    never by editing `package.json`, and commit the lock file with it. Take every version from
    `npm view <package> version`, never from memory: a remembered `^1.0.0` of a plugin that only has `0.1.0`
-   breaks `npm install`.
-   On any other stack, don't add a Node toolchain. Write the plain git hook from `references/stacks.md`, then point
-   git at it: run `git config --get core.hooksPath`. If it's unset, run `git config core.hooksPath tools/hooks`
-   (each fresh clone needs it again) and add that same command to the README if it lacks one. If it's already set,
-   the hook goes in that path only if the path has no `pre-commit`. If it has one, chain to it only when it is
-   clearly a plain script; otherwise leave both alone and report it in Step 7 for the person to decide. Never
-   overwrite silently. Merge the README command into the file, never rewrite it, and name the path in use. Set the
-   stack's formatter as the default in `.vscode/settings.json` where `references/stacks.md` names one. If you can't
-   run the `git config` command, list it as a manual step in Step 7. Offer husky with Prettier only if the user asks
-   for it, and offer no hook as the alternative; without a hook, CI is the only gate.
+   breaks `npm install`. On any other stack, don't add a Node toolchain. Always write the plain git hook from
+   `references/stacks.md` to `tools/hooks/pre-commit`, then wire it:
+   - Resolve the existing hook with `git rev-parse --git-path hooks/pre-commit`, not a literal
+     `.git/hooks/pre-commit`, since linked worktrees have `.git` as a file.
+   - Chain rule, stated once: chain only if that file exists, is executable (`-x`) and starts with a shebang.
+     Chaining means `tools/hooks/pre-commit` runs that file first and stops if it exits non-zero. An existing
+     hook is never replaced. Git never runs a non-executable file, so one that isn't executable must not start
+     running: leave it alone and report it in Step 7.
+   - Check `git config --get core.hooksPath`:
+     - Unset: if there is no resolved hook, or it qualifies to chain, run
+       `git config core.hooksPath tools/hooks` (each fresh clone needs it again) and add that same command to
+       the README if it lacks one. Otherwise set nothing.
+     - Set to `tools/hooks`: already wired.
+     - Set to any other path: change nothing; the hook in `tools/hooks` isn't wired.
+
+   Never overwrite silently. Merge the README command into the file, never rewrite it, and name the path in
+   use. Set the stack's formatter as the default in `.vscode/settings.json` where `references/stacks.md` names
+   one. If you can't run the `git config` command, list it as a manual step in Step 7. Offer husky with
+   Prettier only if the user asks for it, and offer no hook as the alternative; without a hook, CI is the only
+   gate.
+
 6. **Verify.** Run the stack's formatter check: `npm run format:check` after `npm install` on Node, and the
-   check listed for the stack in `references/stacks.md` otherwise. Don't run npm on a non-Node stack. On Gradle,
-   heavy runs follow `awalsh128:android-dev-slim`: wait for any other heavy run and use its limits. Run
-   `./gradlew spotlessCheck`, not a full build. A first run on an existing repo reports many files: say so, offer a
-   `.prettierignore` for generated output (Node), and keep the bulk reformat in its own commit, separate from the
-   setup commit.
+   check listed for the stack in `references/stacks.md` otherwise. Don't run npm on a non-Node stack. On
+   Gradle, heavy runs follow `awalsh128:android-dev-slim`: wait for any other heavy run and use its limits.
+   Run `./gradlew spotlessCheck`, not a full build. A first run on an existing repo reports many files: say
+   so, offer a `.prettierignore` for generated output (Node), and keep the bulk reformat in its own commit,
+   separate from the setup commit.
 7. **Report.** One line per file: created, merged (and what changed) or skipped (and why). List repo
    disagreements you left alone, and anything unverified. For Go, Cargo and .csproj, which have no tailored
-   default, always say the defaults weren't tailored to the repo. On a non-Node stack, report the Step 5 hooks
-   path outcome (set, already set and left alone, left for the person to decide, or still needed), and whether the README got the
-   `core.hooksPath` command or still needs it. A command still needed is a manual step the user runs once per
-   clone. Leave committing and pushing to the user's ask.
+   default, always say the defaults weren't tailored to the repo. On a non-Node stack, report the Step 5
+   wiring outcome (set, an existing hook chained with its path, an existing hook left alone with its path,
+   already set, or not wired), and whether the README got the `core.hooksPath` command or still needs it. A
+   command still needed is a manual step the user runs once per clone. Leave committing and pushing to the
+   user's ask.
 
 Done when every common baseline item is present or reported as a disagreement, and the stack's formatter check
 has run (or the report says why not).
