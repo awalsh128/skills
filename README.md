@@ -80,6 +80,7 @@ Then ask for what the skill does, for example "write a README for this repo".
 | `lang`    | [`typescript`](skills/lang/typescript/SKILL.md)                         | Add my TypeScript specifics on top of `code-design`: platform APIs first, inferred types, JSON imports, typed config.                |
 | `testing` | [`android-dev-slim`](skills/testing/android-dev-slim/SKILL.md)          | Develop Android apps with few builds and tests, verified on your physical phone.                                                     |
 | `testing` | [`unit-tests`](skills/testing/unit-tests/SKILL.md)                      | Write, revise or audit unit tests in any language.                                                                                   |
+| `testing` | [`vsce-tests`](skills/testing/vsce-tests/SKILL.md)                      | Write or run VS Code extension integration tests in the extension host, with seams that keep them off person-facing UI.              |
 
 ## Agent base
 
