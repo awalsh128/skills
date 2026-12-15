@@ -69,8 +69,8 @@ AGENTS.md                  agent rules (see references/ci-and-release.md)
    and step.
 6. **Boundaries.** If a sibling library owns a domain (the exemplar's `ts-apt` owns every `apt`/`dpkg` call),
    never reimplement it in `src/`. Add a method there and call it.
-7. **Docs.** TSDoc on every exported type and function (`@param`, `@returns`, `@throws`). Comment the
-   non-obvious why, not the what.
+7. **Docs.** TSDoc on every exported type and function. Tag use follows the `typescript` skill. Document
+   `@throws` on every function that throws. Comment the non-obvious why, not the what.
 
 ## Conventions
 

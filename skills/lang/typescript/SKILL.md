@@ -51,6 +51,7 @@ The platform already parses and formats most things; reach for these before a re
 - JSDoc is Markdown, so write lists as Markdown lists. Put it before any decorator.
 - Start a function's description with a third-person verb (`Returns`). Add `@param` and `@return` only when
   they say more than the name and type do, each tag on its own line.
+- A function that can throw gets `@throws` naming the error case it throws, exported or not.
 - Leave types to the TypeScript annotations rather than repeating them in JSDoc.
 
 ### JSON and config

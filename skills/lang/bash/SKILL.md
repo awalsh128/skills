@@ -1,0 +1,158 @@
+---
+name: bash
+description:
+  Use when the task writes, changes or reviews a Bash script that uses or should use
+  gruntwork-io/bash-commons, including how it is vendored, sourced and linted. Covers project layout, strict
+  mode, and shellcheck, bashate and shfmt setup. Not for Bash that uses no bash-commons, for other shells, for
+  general code design (use code-design) or for CI workflow files (use github-cicd).
+---
+
+# bash
+
+A skeleton for Bash projects that build on gruntwork-io/bash-commons, the upstream library of reusable
+functions for logging, assertions, strings, arrays, files and OS checks. Use `code-design` alongside it for
+readability and module layout. Bash has no namespaces, so bash-commons prefixes each function with its module
+name; follow the same convention in your own code.
+
+## Verification status
+
+Checked against the upstream README and `bootstrap.sh` on the `master` branch. Verified: the module names
+(`array`, `assert`, `aws`, `aws-wrapper`, `bootstrap`, `dynamic-ubuntu-wait`, `file`, `log`, `os`, `string`)
+and the `log_info`, `log_warn` and `log_error` functions. Taken from the README only, so confirm them in the
+pinned tag: `assert_not_empty` and `os_is_ubuntu`. The shellcheck, shfmt and bashate flags below come from
+those tools' documentation, not from this repo, so run `--help` on the installed versions before relying on
+them.
+
+## Project layout
+
+```
+my-tool/
+  scripts/      entry points you run or call (executable, shebang, thin)
+  lib/          sourced modules you write, one concern per file, named for it
+  vendor/bash-commons/   pinned copy of bash-commons src (or installed, see below)
+  test/         Bats tests for lib/ and scripts/
+  .shellcheckrc
+  .editorconfig
+```
+
+Keep logic in `lib/` and let `scripts/` only parse arguments and call into it. Everything in a sourced file
+lives inside functions, so `source` runs nothing.
+
+## Getting bash-commons
+
+Pin a release tag; do not track `master`.
+
+- **Vendor** (recommended for a repo): copy the library's `src/` directory from the pinned tag into
+  `vendor/bash-commons/` and commit it, recording the tag in the README or a `VERSION` file. This keeps CI and
+  every checkout on the same code.
+- **Install** (for a machine):
+  `gruntwork-install --repo https://github.com/gruntwork-io/bash-commons --module-name bash-commons --tag <VERSION>`
+  installs under the gruntwork-install default prefix. Scripts then source from that install location, so they
+  only run where it is installed.
+
+Do not hard-code an absolute install prefix in a repo's scripts if it is vendored; resolve paths from the
+script's own location.
+
+## Sourcing
+
+Source `bootstrap.sh` first. It sets the strict options below for the sourcing shell, then import only the
+modules you use:
+
+```bash
+#!/usr/bin/env bash
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly SCRIPT_DIR
+readonly COMMONS_DIR="${SCRIPT_DIR}/../vendor/bash-commons"
+
+# shellcheck source=../vendor/bash-commons/bootstrap.sh
+source "${COMMONS_DIR}/bootstrap.sh"
+# shellcheck source=../vendor/bash-commons/log.sh
+source "${COMMONS_DIR}/log.sh"
+```
+
+Adjust the relative path to where the script sits. The `shellcheck source=` directive tells the linter where
+the file is, so `shellcheck -x` can follow it.
+
+## Strict mode
+
+`bootstrap.sh` enables `errtrace`, `functrace`, `errexit`, `nounset` and `pipefail`. Your scripts still start
+with the shebang and, when not sourcing bootstrap, state the same options yourself:
+
+```bash
+set -o errexit -o nounset -o pipefail
+```
+
+Quote every expansion, use `[[ ... ]]` for tests, declare variables `local` inside functions, and use
+`local -r` for values that do not change. Do not combine `local -r` with a command substitution on one line,
+because the exit code is lost; declare `local` first and assign on the next line.
+
+## Minimal example
+
+```bash
+#!/usr/bin/env bash
+# Greets the user, or fails if no name is given.
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly SCRIPT_DIR
+readonly COMMONS_DIR="${SCRIPT_DIR}/../vendor/bash-commons"
+
+# shellcheck source=../vendor/bash-commons/bootstrap.sh
+source "${COMMONS_DIR}/bootstrap.sh"
+# shellcheck source=../vendor/bash-commons/log.sh
+source "${COMMONS_DIR}/log.sh"
+# shellcheck source=../vendor/bash-commons/assert.sh
+source "${COMMONS_DIR}/assert.sh"
+
+function main {
+  local -r name="${1:-}"
+
+  assert_not_empty "name" "$name" "Usage: greet.sh <name>"
+  log_info "Hello, ${name}!"
+}
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then main "$@"; fi
+```
+
+Keep the `BASH_SOURCE` guard as the last statement, and put every other statement in a function. Sourcing the
+file runs no `main`, because `BASH_SOURCE[0]` differs from `$0` there, so tests can call its functions
+directly. Running it as a script makes them equal and calls `main`.
+
+## Linters and formatter
+
+- **shellcheck** (required): static analysis. Run `shellcheck -x scripts/* lib/*.sh` so it follows `source`
+  paths.
+- **bashate** (optional): style checks for indentation and spacing, complementary to shellcheck. Run
+  `bashate scripts/* lib/*.sh`; add `-i <codes>` only with a reason, and say which in the repo.
+- **shfmt** (formatter): run `shfmt -d scripts lib` to check and `shfmt -w scripts lib` to rewrite. Its
+  indentation and binary-operator placement follow the `.editorconfig` settings below.
+
+Wire all three into one check (for example a `make lint` target or an npm script) that CI and developers both
+run.
+
+## Configuration
+
+`.shellcheckrc` at the repo root:
+
+```
+external-sources=true
+source-path=SCRIPTDIR
+```
+
+`.editorconfig` shell settings (shfmt and editors read these):
+
+```
+[*.sh]
+indent_style = space
+indent_size = 2
+```
+
+Keep the bash-commons code itself out of the lint scope when vendored, or exclude `vendor/` explicitly, so
+failures point at your code. Compatibility note: upstream targets Bash 3 and Linux distributions. Write to the
+oldest Bash your scripts must run on, and test on that version.
+
+## Testing
+
+Use Bats for `lib/` and `scripts/` tests, per the `unit-tests` skill. Test by sourcing the file and calling
+its functions. Upstream's `assert` and `log` helpers are real code, so do not mock them out unless the test is
+about the caller's behaviour.
