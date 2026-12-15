@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: report-numbers-disagree
+expected_outcome: |
+  The orchestrator compares the worker's numbers with the test output and the diff, names each mismatch with the value it found, and sends the work back instead of accepting it.
