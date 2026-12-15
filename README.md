@@ -62,6 +62,7 @@ Then ask for what the skill does, for example "write a README for this repo".
 
 | Group     | Skill                                                                   | Use it to                                                                                                                            |
 | --------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `dev`     | [`android-project`](skills/dev/android-project/SKILL.md)                | Make an Android Kotlin and Compose app faster and lighter on the device: frames, CPU, recomposition and tests.                       |
 | `dev`     | [`hugo`](skills/dev/hugo/SKILL.md)                                      | Apply Hugo best practices to a site's content, assets, theme overrides and build.                                                    |
 | `dev`     | [`init-agentic-config`](skills/dev/init-agentic-config/SKILL.md)        | Set up the personal baseline and a repo's agent layer, or bring existing agent config into that layout.                              |
 | `dev`     | [`lean-delivery`](skills/dev/lean-delivery/SKILL.md)                    | Tier agent-delivered pull requests by change type, check CI's run instead of rerunning the suite, and sequence same-file work.       |
