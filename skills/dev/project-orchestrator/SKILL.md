@@ -42,6 +42,9 @@ Where the neighbouring skills begin, one line each:
   must hold everything it needs.
 - Quote the person's goal in their words, and carry every earlier decision that touches the work.
 - Name the agents and people working nearby and what each owns, so the worker leaves their files alone.
+- Name the one or two specs the work depends on, by path and section or rule ID, and say what each settles. Do
+  not send a worker to read the whole specs folder. Tell it to search a long decision log for its topic, not
+  read it through. Reading costs tokens in every later request of that chat.
 - Say how the worker finishes and what to report, including what it did not check. A report with no unchecked
   list is not finished.
 - Say whether the worker commits on its branch and stops (the default) or also pushes to a named branch.
@@ -72,6 +75,8 @@ Where the neighbouring skills begin, one line each:
 - Feedback about the work, from the person or a tester, may be mistaken. Check it against the evidence before
   building from it, and say whether it holds.
 - If the results overturn your own earlier recommendation, say so and say why.
+- A change that alters a rule or number in a spec updates that spec in the same commit, or the report says why
+  not. A stale spec misleads the next worker.
 
 ## 5. Ship
 
