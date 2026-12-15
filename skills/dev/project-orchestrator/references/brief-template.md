@@ -33,7 +33,8 @@ Replace the bracketed text. The example is for an invented notes app.
 
 ## Specs and tests
 
-- Specs or examples the change must match: [paths or quoted rules]
+- Specs the change must match: one or two, each as [path, section or rule ID, and what it settles]
+- Search, don't read whole: [decision log path], for [topic]
 - Tests to write or update: [paths]. Run only these while you work.
 - Acceptance check, which must pass before you report: [exact command]
 
@@ -98,6 +99,8 @@ Replace the bracketed text. The example is for an invented notes app.
 
 ## Specs and tests
 
+- Spec: `docs/specs/export.md`, section 3.2, which settles the column order and the quoting rules.
+- Search, don't read whole: `docs/decisions.md`, for export.
 - Tests: `src/io/csv.test.ts`. Run only this file while you work.
 - Acceptance check: `npx vitest run src/io/csv.test.ts`
 
