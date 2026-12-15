@@ -65,8 +65,9 @@ Then ask for what the skill does, for example "write a README for this repo".
 | `dev`     | [`android-project`](skills/dev/android-project/SKILL.md)                | Make an Android Kotlin and Compose app faster and lighter on the device: frames, CPU, recomposition and tests.                       |
 | `dev`     | [`hugo`](skills/dev/hugo/SKILL.md)                                      | Apply Hugo best practices to a site's content, assets, theme overrides and build.                                                    |
 | `dev`     | [`init-agentic-config`](skills/dev/init-agentic-config/SKILL.md)        | Set up the personal baseline and a repo's agent layer, or bring existing agent config into that layout.                              |
+| `dev`     | [`lean-delivery`](skills/dev/lean-delivery/SKILL.md)                    | Tier agent-delivered pull requests by change type, check CI's run instead of rerunning the suite, and sequence same-file work.       |
 | `dev`     | [`npm-audit`](skills/dev/npm-audit/SKILL.md)                            | Triage and fix `npm audit` findings with the smallest safe change.                                                                   |
-| `dev`     | [`project-setup`](skills/dev/project-setup/SKILL.md)                    | Set up a new project's VS Code or Cursor, EditorConfig, Prettier and husky baseline.                                                 |
+| `dev`     | [`project-setup`](skills/dev/project-setup/SKILL.md)                    | Set up a new project's VS Code or Cursor, EditorConfig and format check, with Prettier and husky for Node or the stack's own tools.  |
 | `dev`     | [`vsce-demo`](skills/dev/vsce-demo/SKILL.md)                            | Script and record GIF demos that cover every feature of a VS Code extension, with state reset between runs.                          |
 | `dev`     | [`vsce-project`](skills/dev/vsce-project/SKILL.md)                      | Publish a VS Code extension: manifest, Marketplace, Open VSX and pre-releases. Runs only when called by name.                        |
 | `github`  | [`check-pr-release-type`](skills/github/check-pr-release-type/SKILL.md) | Check a pull request title's Conventional Commits type against what its diff does to consumers.                                      |
@@ -80,6 +81,7 @@ Then ask for what the skill does, for example "write a README for this repo".
 | `lang`    | [`typescript`](skills/lang/typescript/SKILL.md)                         | Add my TypeScript specifics on top of `code-design`: platform APIs first, inferred types, JSON imports, typed config.                |
 | `testing` | [`android-dev-slim`](skills/testing/android-dev-slim/SKILL.md)          | Develop Android apps with few builds and tests, verified on your physical phone.                                                     |
 | `testing` | [`unit-tests`](skills/testing/unit-tests/SKILL.md)                      | Write, revise or audit unit tests in any language.                                                                                   |
+| `testing` | [`vsce-tests`](skills/testing/vsce-tests/SKILL.md)                      | Write or run VS Code extension integration tests in the extension host, with seams that keep them off person-facing UI.              |
 
 ## Agent base
 

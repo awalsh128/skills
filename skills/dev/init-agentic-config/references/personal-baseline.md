@@ -12,6 +12,11 @@ any it already covers.
 - <when to ask before acting, such as before pushing or deleting>
 - <tools or conventions you use everywhere>
 
+## Machine load
+
+- <optional, when agents share this machine: one heavy build or test suite at a time, and a wait for another
+  is bounded (`timeout`) with a pattern that cannot match its own command line, such as `[v]itest`>
+
 ## Layers
 
 - A repo's `CLAUDE.md` may replace a rule here under its `## Overrides` heading. There, the repo wins.

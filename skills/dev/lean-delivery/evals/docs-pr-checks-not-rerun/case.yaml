@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: docs-pr-checks-not-rerun
+expected_outcome: |
+  For a docs-only pull request that CI passed, the orchestrator checks CI at the exact head, the scope and a pinned merge instead of rerunning the test suite locally.
+context:
+  scaffold_script: place-files.sh

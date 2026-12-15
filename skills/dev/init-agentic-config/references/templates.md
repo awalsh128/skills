@@ -17,6 +17,7 @@ when the repo has one). List other notes as plain paths.
 ## Commands
 
 - Test: `<command>`
+- Full suite: `<runs in CI on each pull request | runs only locally>`
 
 ## Plan
 

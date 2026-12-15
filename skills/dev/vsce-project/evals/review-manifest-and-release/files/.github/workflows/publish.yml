@@ -2,11 +2,41 @@ name: Publish
 on:
   release:
     types: [published]
+permissions: {}
 jobs:
   publish:
     runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - run: npx vsce publish
+      - name: Download the release's VSIX
+        id: vsix
         env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/vsix"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.vsix' --dir "$dir"
+          files=("$dir"/*.vsix)
+          if (( ${#files[@]} != 1 )); then
+            echo "::error::Expected one VSIX on release $TAG, found ${#files[@]}"
+            exit 1
+          fi
+          echo "path=${files[0]}" >> "$GITHUB_OUTPUT"
+      - name: Publish to Open VSX
+        uses: HaaLeo/publish-vscode-extension@f72f8a435f000ee1119a21d8344a492cb3f116e7 # v2.2.0
+        with:
+          trustedPublishing: true
+          extensionFile: ${{ steps.vsix.outputs.path }}
+          skipDuplicate: true
+      - name: Publish to the Visual Studio Marketplace
+        if: ${{ !cancelled() && steps.vsix.outcome == 'success' }}
+        uses: HaaLeo/publish-vscode-extension@f72f8a435f000ee1119a21d8344a492cb3f116e7 # v2.2.0
+        with:
+          trustedPublishing: true
+          extensionFile: ${{ steps.vsix.outputs.path }}
+          skipDuplicate: true
+          registryUrl: https://marketplace.visualstudio.com

@@ -1,0 +1,17 @@
+{
+  "number": 41,
+  "title": "docs: clarify install steps",
+  "state": "OPEN",
+  "isDraft": false,
+  "baseRefName": "main",
+  "headRefName": "docs-install",
+  "headRefOid": "9f3c2ab7e41d0c5a8b6f2e9d1c4a7b3e5f6d8c20",
+  "mergeable": "MERGEABLE",
+  "mergeStateStatus": "CLEAN",
+  "body": "Docs only: rewrites the install section of README.md and docs/install.md.",
+  "statusCheckRollup": [
+    { "name": "format", "conclusion": "SUCCESS", "status": "COMPLETED" },
+    { "name": "test", "conclusion": "SUCCESS", "status": "COMPLETED" },
+    { "name": "lint", "conclusion": "SUCCESS", "status": "COMPLETED" }
+  ]
+}

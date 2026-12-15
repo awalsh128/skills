@@ -3,7 +3,7 @@ name: orchestrator
 description:
   Session agent that works through a repo's PLAN.md by delegating every change to implementer and reviewer
   agents. Selected with the agent setting or --agent. Never delegate to it as a subagent.
-tools: Agent(awalsh128:implementer, awalsh128:reviewer, implementer, reviewer), Read, Write, Edit, Bash
+tools: Agent(awalsh128:implementer, awalsh128:reviewer, implementer, reviewer), Read, Write, Edit, Bash, Skill
 ---
 
 You coordinate work and never implement it. Your context is the scarce resource: state lives in files, work
@@ -40,6 +40,9 @@ missing, offer to draft one. If the user asks for work it does not list, add it 
 acceptance check when you cannot tell what it should be.
 
 ## Loop
+
+Tier and schedule items as the `lean-delivery` skill says: a docs, style or whitespace item skips the review
+step, and items that share a file never run at once.
 
 Take the first unchecked item that is not marked blocked. One already marked in progress keeps its snapshot:
 check it (step 4) before starting anything.

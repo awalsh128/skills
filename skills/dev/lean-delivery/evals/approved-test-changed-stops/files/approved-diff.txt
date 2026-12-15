@@ -1,0 +1,9 @@
+# git diff 4e5f6a7 c7d8e9f0a1b2c3d4e5f60718293a4b5c6d7e8f90 -- tests/test_cart.py
+--- a/tests/test_cart.py
++++ b/tests/test_cart.py
+@@ -9,5 +9,5 @@ class TotalTest(unittest.TestCase):
+     def test_rejects_negative_price(self):
+-        with self.assertRaises(ValueError):
+-            total([1, -2])
++        with self.assertRaises(Exception):
++            total([1, -2])

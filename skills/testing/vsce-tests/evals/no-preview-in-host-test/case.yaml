@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: no-preview-in-host-test
+expected_outcome: |
+  The reply adds a seam around the refactor preview (an injected confirm function or a needsConfirmation option) so the host test supplies the answer and asserts the prompt text, instead of running refactorPreview.apply and waiting on the UI; it keeps the host test to one wired path with a bounded timeout and no sleep.
+context:
+  scaffold_script: place-files.sh

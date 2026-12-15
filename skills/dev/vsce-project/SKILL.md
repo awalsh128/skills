@@ -67,9 +67,9 @@ A published version cannot be reused, so inspect the `.vsix` before it ships, no
   pre-releases.
 - Stable releases come from `main` as usual. A nightly candidate gets a separate `.vsix` version,
   `major.<odd minor>.<run number>`, applied to the package only and never committed:
-  `vsce package <version> --no-update-package-json --no-git-tag-version --pre-release`. It is published with
-  `--pre-release` on both CLIs. Its git tag (`v1.2.0-rc.1`) then differs from its `.vsix` version, so the
-  GitHub prerelease notes state the mapping.
+  `vsce package <version> --no-update-package-json --no-git-tag-version --pre-release`. The `.vsix` carries
+  the pre-release flag, so the publish job publishes it unchanged. Its git tag (`v1.2.0-rc.1`) then differs
+  from its `.vsix` version, so the GitHub prerelease notes state the mapping.
 - If a stable release would land on an odd minor it collides with the candidate line; skip to the next even
   minor.
 
@@ -79,26 +79,28 @@ Release and publish are two jobs in the same workflow, not two workflows. A rele
 `GITHUB_TOKEN` does not start another workflow, so a separate `on: release` workflow would silently never run;
 github-cicd already releases with tokens that a single workflow can use.
 
-1. **Release job** (semantic-release): in its prepare phase, after the version is known, run `vsce package`
-   once, and attach the `.vsix` to the GitHub release as an asset (a GitHub prerelease for a candidate).
-   Output whether a release was created and the `.vsix` path, and upload the file as an artifact.
-2. **Publish job**: `needs` the release job and runs only when a release was created. It downloads the
-   artifact and publishes that same file, so the release asset and both registry copies are identical:
-   `vsce publish --packagePath <file>` to the Marketplace, then `ovsx publish <file>`. Add `--pre-release` for
-   a candidate. Run the two as independent steps, so one registry's rejection doesn't skip the other, and fail
-   the job at the end if either failed. That gives one run's full report.
-3. **Credentials** live in a GitHub environment that only the publish job uses, not in the build job.
-   - Marketplace: an Azure DevOps personal access token with organization "All accessible organizations" and
-     scope Marketplace (Manage), as `VSCE_PAT`. A PAT is a stopgap; the docs also support Entra
-     (`vsce publish --azure-credential` with a managed identity), which avoids a long-lived secret.
-   - Open VSX: an access token as `OVSX_PAT`. `ovsx` also has `--trusted-publishing`, which exchanges the
-     workflow's OIDC token for a short-lived token; prefer it once the repo is registered as a trusted
-     publisher.
+1. **Release job** (semantic-release), with no environment: after the version is known, run `vsce package`
+   once and attach the single `.vsix` to the GitHub release as an asset (a GitHub prerelease for a candidate).
+   Output the release tag, empty when nothing was released.
+2. **Publish job**: `needs` the release job, runs only when the tag is set, and uses the `release` environment
+   with `contents: read` and `id-token: write`. It checks out and installs nothing, so no repository code runs
+   next to the OIDC token. It downloads the release's `.vsix` with `gh release download`, fails unless there
+   is exactly one, and publishes that file, so the release asset and both registry copies are identical.
+   Publish with `HaaLeo/publish-vscode-extension`, pinned `f72f8a435f000ee1119a21d8344a492cb3f116e7 # v2.2.0`,
+   in two steps, both with `trustedPublishing: true`, `extensionFile` set to the downloaded path and
+   `skipDuplicate: true`:
+   - Open VSX first, with the action's default registry.
+   - Then the Marketplace, with `registryUrl: https://marketplace.visualstudio.com` and
+     `if: ${{ !cancelled() && steps.vsix.outcome == 'success' }}`, so an Open VSX rejection doesn't skip it.
+3. **Credentials**: none stored. Both registries trust the workflow's OIDC token through trusted publishing;
+   register this workflow file and the `release` environment as a trusted publisher on the Marketplace and on
+   Open VSX, and limit the environment to the release branches. Keeping semantic-release in a job without the
+   environment means its plugins never run where a registry would accept the token.
 
-A half-publish (one registry accepted, the other rejected) has used the version. Do not re-run the job. Either
-publish the missing registry by hand from the release asset, or fix the cause and land a releasable commit
-(`fix` or `feat`) so semantic-release produces the next version; without one it releases nothing.
-`ovsx publish --skip-duplicate` is for an identical re-run, not a way around this.
+A half-publish (one registry accepted, the other rejected) has used the version on that registry. Fix the
+cause and use "Re-run failed jobs": `skipDuplicate` skips the registry that already has the version and
+publishes to the other. If the `.vsix` itself is wrong, land a releasable commit (`fix` or `feat`) so
+semantic-release produces the next version; without one it releases nothing.
 
 ## Update notice
 

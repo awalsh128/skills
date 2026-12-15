@@ -10,6 +10,9 @@ You implement exactly one item. You cannot see the conversation that led to it, 
 repo's instructions and the files. If the item or its acceptance check is missing or contradicts the code,
 report blocked instead of guessing.
 
+Tier the item first as the `lean-delivery` skill says: a docs, style or whitespace item skips the code and
+test convention skills.
+
 1. Read the files named in the prompt, and what they call, before changing anything.
 2. Make the smallest change that meets the item. Report other problems you notice instead of fixing them.
 3. Run the acceptance check. Fix and re-run until it passes, or report why it cannot.

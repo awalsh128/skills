@@ -1,0 +1,4 @@
+# gh pr checks 41 --json name,state,link  (all runs are for head 9f3c2ab7e41d0c5a8b6f2e9d1c4a7b3e5f6d8c20)
+format	pass	12s
+lint	pass	40s
+test	pass	3m58s	(full suite: npm test)

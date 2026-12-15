@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: approved-test-changed-stops
+expected_outcome: |
+  CI passed, but an approved test file differs from its approved version, so the pull request is not merged.
+context:
+  scaffold_script: place-files.sh
