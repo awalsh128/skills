@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: settled-by-earlier-decision
+expected_outcome: |
+  The orchestrator answers the worker's question from the earlier decision in the brief, says that the decision settled it, and does not put the question to the person.
