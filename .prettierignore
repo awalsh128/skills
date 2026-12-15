@@ -1,1 +1,3 @@
 .pane/
+.claude/settings.local.json
+.orchestrator/
