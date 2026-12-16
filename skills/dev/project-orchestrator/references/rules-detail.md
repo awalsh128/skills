@@ -64,7 +64,9 @@ A stamp is a record that the full check passed on one commit. The check writes i
 A killed shell does not signal the script it ran. The script is re-parented and keeps running, so find it by
 the id it inherited. Sweep after the Pane is archived:
 
-1. List first: every process whose environment carries the Pane's `PANE_SESSION_ID`, with its start time.
+1. List first: every process whose environment carries the Pane's `PANE_SESSION_ID`, with its start time. The
+   list skips shared servers (the Gradle and Kotlin compile daemons, the adb server), since a build may start
+   them with the id too. Read the list for any other shared server before anything is stopped.
 2. Stop politely: send SIGTERM, then wait.
 3. Force what remains: send SIGKILL.
 4. Before each signal, check that the start time still matches the list. PIDs are reused, so a PID alone does
@@ -74,11 +76,13 @@ Pass the id as the argument, and run it from a scratch directory, since it write
 
 ```bash
 id=$1                                  # PANE_SESSION_ID of the archived Pane
+shared='GradleDaemon|KotlinCompileDaemon|adb.*fork-server'   # shared servers, by command line
 start() { awk '{sub(/.*\) /, ""); print $20}' "/proc/$1/stat" 2>/dev/null; }   # start time (stat field 22)
-list() {                               # "pid starttime" for each process that carries the id
+list() {                               # "pid starttime" for each process that carries the id, minus shared servers
   for e in /proc/[0-9]*/environ; do
     p=${e#/proc/}; p=${p%/environ}
-    [ "$p" != "$$" ] && grep -qzxF "PANE_SESSION_ID=$id" "$e" 2>/dev/null && echo "$p $(start "$p")"
+    [ "$p" != "$$" ] && grep -qzxF "PANE_SESSION_ID=$id" "$e" 2>/dev/null &&
+      ! tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -qE "$shared" && echo "$p $(start "$p")"
   done
 }
 stop() {                               # $1 = TERM or KILL; signal only a process whose start time still matches

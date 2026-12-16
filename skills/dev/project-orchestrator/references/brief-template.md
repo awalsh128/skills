@@ -44,7 +44,7 @@ Replace the bracketed text. The example is for an invented notes app.
   (see the wait check in the orchestrator's rules).
 - Skills: load [skill names] before you start. Tell any subagent you start to load the same.
 - Scripts and loops: run one-off ones under a time limit, such as `timeout 100`. Give longer work its own
-  limit. Before you report, check that nothing you started is still running.
+  limit.
 - Do not touch the device, account or data named here. Do not erase anything.
 - Time budget: [for example, about one hour; say when to stop and report]
 - Commit: [choose one: (a) commit on this branch and stop, no push; or (b) commit and push to [branch] once
