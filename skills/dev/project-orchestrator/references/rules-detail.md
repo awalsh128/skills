@@ -59,6 +59,38 @@ A stamp is a record that the full check passed on one commit. The check writes i
   tree.
 - If the head moves after a stamp, the stamp is stale. Run the full check again.
 
+## Sweeping a Pane's processes
+
+A killed shell does not signal the script it ran. The script is re-parented and keeps running, so find it by
+the id it inherited. Sweep after the Pane is archived:
+
+1. List first: every process whose environment carries the Pane's `PANE_SESSION_ID`, with its start time.
+2. Stop politely: send SIGTERM, then wait.
+3. Force what remains: send SIGKILL.
+4. Before each signal, check that the start time still matches the list. PIDs are reused, so a PID alone does
+   not name a process.
+
+Pass the id as the argument, and run it from a scratch directory, since it writes `sweep.txt` there:
+
+```bash
+id=$1                                  # PANE_SESSION_ID of the archived Pane
+start() { awk '{sub(/.*\) /, ""); print $20}' "/proc/$1/stat" 2>/dev/null; }   # start time (stat field 22)
+list() {                               # "pid starttime" for each process that carries the id
+  for e in /proc/[0-9]*/environ; do
+    p=${e#/proc/}; p=${p%/environ}
+    [ "$p" != "$$" ] && grep -qzxF "PANE_SESSION_ID=$id" "$e" 2>/dev/null && echo "$p $(start "$p")"
+  done
+}
+stop() {                               # $1 = TERM or KILL; signal only a process whose start time still matches
+  while read -r p t; do
+    [ -n "$t" ] && [ "$(start "$p")" = "$t" ] && kill -"$1" "$p"
+  done
+}
+list > sweep.txt; cat sweep.txt       # 1. list first
+stop TERM < sweep.txt; sleep 10       # 2. stop politely, then wait
+stop KILL < sweep.txt                 # 3. force what remains
+```
+
 ## Checking a report
 
 For each number in a report, find where it came from:

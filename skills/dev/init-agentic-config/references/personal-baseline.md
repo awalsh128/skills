@@ -16,6 +16,8 @@ any it already covers.
 
 - <optional, when agents share this machine: one heavy build or test suite at a time, and a wait for another
   is bounded (`timeout`) with a pattern that cannot match its own command line, such as `[v]itest`>
+- <optional: one-off scripts and loops run under a time limit (`timeout 100`), and a worker checks before it
+  reports that nothing it started still runs>
 
 ## Layers
 

@@ -47,6 +47,8 @@ Where the neighbouring skills begin, one line each:
   read it through. Reading costs tokens in every later request of that chat.
 - Say how the worker finishes and what to report, including what it did not check. A report with no unchecked
   list is not finished.
+- The brief tells each worker: run one-off scripts and loops under a time limit, such as `timeout 100`; give
+  longer work its own limit; before reporting, check that nothing it started is still running.
 - Say whether the worker commits on its branch and stops (the default) or also pushes to a named branch.
 - At dispatch, schedule the one-hour check for the work (see section 3), and cancel it when the work ends.
 - Send follow-ups to the same worker while it is still on that feature, since it already holds the context.
@@ -110,6 +112,9 @@ Where the neighbouring skills begin, one line each:
   (not on main or a pushed branch), and no busy agent. If any of these holds, keep the Pane and say why. Never
   force it.
 - Cancel the one-hour check when the work ends, and stop any process or wait loop you started.
+- After archiving a Pane, stop the processes its worker left running. Match only by the `PANE_SESSION_ID` they
+  inherited, never by a loose name, and follow the sweep in `references/rules-detail.md`. Leave shared
+  servers, such as build daemons and adb, alone.
 
 ## Keep state small
 
@@ -120,5 +125,5 @@ Where the neighbouring skills begin, one line each:
 ## Files
 
 - `references/brief-template.md`: the brief for a worker. Read it at dispatch.
-- `references/rules-detail.md`: the wait check, pausing long work, erase backups, stamps and checking a
-  report.
+- `references/rules-detail.md`: the wait check, pausing long work, sweeping a Pane's processes, erase backups,
+  stamps and checking a report.
