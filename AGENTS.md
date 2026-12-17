@@ -40,9 +40,10 @@ using the skills in other projects; each skill's `SKILL.md` carries those.
 ```bash
 python3 -m pip install -r requirements.txt   # for validate.py and Ruff; use a venv if system pip refuses
 python3 scripts/validate.py
-python3 -m ruff check .   # Python lint, configured in ruff.toml
+ruff check .   # Python lint, configured in ruff.toml
+ruff format --check .   # Python formatting; `ruff format .` fixes it
 python3 -m unittest discover -s scripts   # tests for validate.py
-npm run format:check
+npm run format:check   # Prettier; `npm run format` fixes it
 npm run eval -- skills/<group>/<skill> --scaffold   # runs and grades with sonnet; a bare `claude plugin eval` grades with haiku
 npm run eval -- . --scaffold --tag layers   # root evals/ cases; without --tag, `.` runs every case
 python3 scripts/check_layers.py   # layering rules in real sessions; calls the model

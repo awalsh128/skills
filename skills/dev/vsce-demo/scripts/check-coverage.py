@@ -12,6 +12,7 @@ column is a scene name, followed by a "Not demoed" list of "- `id`: reason" line
   - no id in COVERAGE.md is stale (no longer in the inventory)
 Standard library only.
 """
+
 import re
 import sys
 from pathlib import Path

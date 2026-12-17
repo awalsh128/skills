@@ -1,2 +1,6 @@
 npm ci --dry-run --ignore-scripts
+
+# Formatting of staged files; see scripts/format-staged.sh. Git runs hooks from the repo root.
+bash scripts/format-staged.sh || exit $?
+
 node scripts/ensure-version-bump.mjs
