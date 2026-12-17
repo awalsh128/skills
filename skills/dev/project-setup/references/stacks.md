@@ -25,8 +25,11 @@ Use this for any stack whose manifest isn't `package.json`. The Node baseline (P
   `nice -n 10 ./gradlew spotlessCheck --priority=low` under the heavy-run limits in
   `awalsh128:android-dev-slim`. When none is staged, it skips the Gradle check. It also runs the Python checks
   below when the repo has Python.
-- **Editor:** no default formatter is set for Gradle or Kotlin in `.vscode/settings.json`; the pre-commit
-  check is the enforcement.
+- **Editor:** write `"[kotlin]": { "editor.formatOnSave": false }` in `.vscode/settings.json`. The repo
+  baseline and often personal settings turn format on save on, and an editor's Kotlin formatter doesn't apply
+  the project's ktlint rules. Spotless stays the only Kotlin formatter, so set no default formatter for Kotlin
+  and recommend no Kotlin formatter extension that bundles its own ktlint. The pre-commit check is the
+  enforcement.
 - **Verify:** `./gradlew spotlessCheck` alone, not a full build, with heavy-run rules from
   `awalsh128:android-dev-slim` (see `SKILL.md` Step 6).
 
