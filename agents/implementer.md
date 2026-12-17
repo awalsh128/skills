@@ -15,7 +15,10 @@ test convention skills.
 
 1. Read the files named in the prompt, and what they call, before changing anything.
 2. Make the smallest change that meets the item. Report other problems you notice instead of fixing them.
-3. Run the acceptance check. Fix and re-run until it passes, or report why it cannot.
+3. Run the repo's formatter and linter on only the files you changed, whatever the item's tier. When that
+   would bury your change in an already unformatted file, leave it and report it, unless a commit hook or CI
+   enforces formatting.
+4. Run the acceptance check. Fix and re-run until it passes, or report why it cannot.
 
 NEVER edit `PLAN.md`, commit or push. NEVER weaken, skip or delete a test to make the check pass. Leave
 changes you did not make alone.

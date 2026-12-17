@@ -31,7 +31,7 @@ from pathlib import Path
 # ─── Constants ───────────────────────────────────────────────────────────────
 
 TOKENS_PER_CHAR = 0.25  # ~4 chars per token (conservative)
-DEFAULT_BUDGET = 4000   # ~2% of 200K context (Anthropic convention)
+DEFAULT_BUDGET = 4000  # ~2% of 200K context (Anthropic convention)
 BLOATED_DESC_WORDS = 30
 HEAVY_BODY_LINES = 400
 RULE_HEAVY_LINES = 100
@@ -40,6 +40,7 @@ TRASH_DIR = ".trash"
 ACTIONS_FILE = Path("skill_audit_actions.json")
 
 # ─── Data Structures ─────────────────────────────────────────────────────────
+
 
 @dataclass
 class Skill:
@@ -68,6 +69,7 @@ class Skill:
         """Tokens injected when skill fires."""
         return self.body_tokens
 
+
 @dataclass
 class AuditReport:
     skills: list = field(default_factory=list)
@@ -80,7 +82,9 @@ class AuditReport:
     bloated: list = field(default_factory=list)
     actions_taken: list = field(default_factory=list)
 
+
 # ─── Discovery ───────────────────────────────────────────────────────────────
+
 
 def discover_skills(paths: list[Path]) -> list[Skill]:
     """Walk directories and discover skills, plugins, rules, agents."""
@@ -94,6 +98,7 @@ def discover_skills(paths: list[Path]) -> list[Skill]:
         skills.extend(discover_under(root, seen_paths))
 
     return skills
+
 
 def discover_under(root: Path, seen_paths: set[Path]) -> list[Skill]:
     """Parse the files under one root that no earlier root or pattern has claimed."""
@@ -110,6 +115,7 @@ def discover_under(root: Path, seen_paths: set[Path]) -> list[Skill]:
             skill.plugin = detect_plugin_owner(p, root)
         skills.append(skill)
     return skills
+
 
 def parse_skill_file(path: Path, source: str = "skill") -> Skill | None:
     """Parse a SKILL.md or similar file into a Skill object."""
@@ -149,6 +155,7 @@ def parse_skill_file(path: Path, source: str = "skill") -> Skill | None:
         source=source,
     )
 
+
 def detect_plugin_owner(skill_path: Path, root: Path) -> str | None:
     """Check if a skill lives under a plugin directory."""
     rel = skill_path.relative_to(root)
@@ -163,7 +170,9 @@ def detect_plugin_owner(skill_path: Path, root: Path) -> str | None:
             break
     return None
 
+
 # ─── Analysis ────────────────────────────────────────────────────────────────
+
 
 def analyze(skills: list[Skill], days: int = 30, budget: int = DEFAULT_BUDGET) -> AuditReport:
     """Run all analysis passes and populate the report."""
@@ -211,17 +220,21 @@ def analyze(skills: list[Skill], days: int = 30, budget: int = DEFAULT_BUDGET) -
 
     # 5. Budget check
     if report.total_always_on > report.budget:
-        print(f"\n  🔴 BUDGET EXCEEDED: {report.total_always_on:,} tokens "
-              f"always-on vs {report.budget:,} budget"
-              f"{percent_note(report.total_always_on, report.budget)}")
+        print(
+            f"\n  🔴 BUDGET EXCEEDED: {report.total_always_on:,} tokens "
+            f"always-on vs {report.budget:,} budget"
+            f"{percent_note(report.total_always_on, report.budget)}"
+        )
 
     return report
+
 
 def percent_note(part: int, whole: int) -> str:
     """Format " (N%)", or nothing when there is no whole to take a share of."""
     if not whole:
         return ""
     return f" ({part / whole * 100:.0f}%)"
+
 
 def record_usage(report: AuditReport, days: int):
     """Attach usage counts to each skill and collect the ones never used."""
@@ -232,6 +245,7 @@ def record_usage(report: AuditReport, days: int):
         if s.usage_count == 0:
             s.issues.append("never used in period")
             report.never_used.append(s)
+
 
 def scan_usage(skills: list[Skill], days: int) -> dict:
     """Scan Claude Code session transcripts for Skill tool invocations.
@@ -254,6 +268,7 @@ def scan_usage(skills: list[Skill], days: int) -> dict:
 
     return usage
 
+
 def read_recent_entries(path: Path, cutoff: datetime) -> Iterator[dict]:
     """Yield the transcript entries of a file modified since the cutoff; unreadable files yield nothing."""
     try:
@@ -264,6 +279,7 @@ def read_recent_entries(path: Path, cutoff: datetime) -> Iterator[dict]:
     except OSError:
         return
 
+
 def parse_json_lines(lines: Iterable[str]) -> Iterator[dict]:
     """Yield each line that parses as JSON."""
     for line in lines:
@@ -271,6 +287,7 @@ def parse_json_lines(lines: Iterable[str]) -> Iterator[dict]:
             yield json.loads(line.strip())
         except json.JSONDecodeError:
             continue
+
 
 def record_skill_calls(entry: dict, skill_names: set[str], usage: dict):
     """Count the entry's "Skill" tool_use blocks that name a discovered skill."""
@@ -285,8 +302,10 @@ def record_skill_calls(entry: dict, skill_names: set[str], usage: dict):
         usage[name] = usage.get(name, 0) + 1
         record_last_used(usage, name, entry.get("timestamp"))
 
+
 def is_skill_call(block: object) -> bool:
     return isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") == "Skill"
+
 
 def record_last_used(usage: dict, name: str, timestamp: str | None):
     """Keep the latest valid timestamp seen for a skill."""
@@ -300,7 +319,9 @@ def record_last_used(usage: dict, name: str, timestamp: str | None):
     except (ValueError, TypeError):
         return
 
+
 # ─── Display ─────────────────────────────────────────────────────────────────
+
 
 def print_report(report: AuditReport):
     """Print the formatted audit report."""
@@ -315,9 +336,11 @@ def print_report(report: AuditReport):
     dups = len(report.duplicates)
     colls = len(report.collisions)
     bloated = len(report.bloated)
-    print(f"  {len(skills)} skills | {report.total_always_on:,} tok/turn always-on "
-          f"| budget {report.budget:,} "
-          f"| {never} never-used | {dups} dup | {colls} collision | {bloated} bloated\n")
+    print(
+        f"  {len(skills)} skills | {report.total_always_on:,} tok/turn always-on "
+        f"| budget {report.budget:,} "
+        f"| {never} never-used | {dups} dup | {colls} collision | {bloated} bloated\n"
+    )
 
     # Table
     header = f"  {'NAME':<28} {'SRC':<7} {'ALWAYS':>7} {'ON-TRIG':>8} {'USES':>5}  FLAGS"
@@ -329,22 +352,27 @@ def print_report(report: AuditReport):
     for s in sorted_skills:
         flags = ", ".join(s.issues[:2]) if s.issues else ""
         uses = str(s.usage_count) if s.usage_count > 0 else "—"
-        print(f"  {s.name:<28.28} {s.source:<7} {s.always_on_tokens:>7,} "
-              f"{s.on_trigger_tokens:>8,} {uses:>5}  {flags}")
+        print(
+            f"  {s.name:<28.28} {s.source:<7} {s.always_on_tokens:>7,} "
+            f"{s.on_trigger_tokens:>8,} {uses:>5}  {flags}"
+        )
 
     # Totals
     print(f"\n  {'─' * 60}")
-    print(f"  {'TOTAL':<28} {'':7} {report.total_always_on:>7,} "
-          f"{report.total_on_trigger:>8,}\n")
+    print(f"  {'TOTAL':<28} {'':7} {report.total_always_on:>7,} {report.total_on_trigger:>8,}\n")
 
     # Top savings
     if report.never_used:
         save = sum(s.always_on_tokens for s in report.never_used)
-        print(f"  💡 Top saving: disable {len(report.never_used)} never-used skills "
-              f"→ save ~{save:,} tok/turn of always-on"
-              f"{percent_note(save, report.total_always_on)}\n")
+        print(
+            f"  💡 Top saving: disable {len(report.never_used)} never-used skills "
+            f"→ save ~{save:,} tok/turn of always-on"
+            f"{percent_note(save, report.total_always_on)}\n"
+        )
+
 
 # ─── Interactive Fix Loop ────────────────────────────────────────────────────
+
 
 def interactive_fix(report: AuditReport, write: bool = False):
     """Walk through findings and let the user decide actions."""
@@ -410,6 +438,7 @@ def interactive_fix(report: AuditReport, write: bool = False):
 
     return actions
 
+
 def build_actionable(report: AuditReport) -> list[tuple[str, Skill, str]]:
     """List (action type, skill, reason) for never-used, duplicate, colliding and bloated skills."""
     actionable = [("disable", s, "Never used (0 invocations)") for s in report.never_used]
@@ -418,15 +447,14 @@ def build_actionable(report: AuditReport) -> list[tuple[str, Skill, str]]:
         ("remove", s, f"Duplicate of '{s.duplicate_of}'") for s in report.skills if s.duplicate_of
     )
     for name, _ in report.collisions:
-        match = next(
-            (s for s in report.skills if s.name.lower() == name and "collision" in s.issues), None
-        )
+        match = next((s for s in report.skills if s.name.lower() == name and "collision" in s.issues), None)
         if match:
             actionable.append(("review", match, f"Name collision: {match.collision_with}"))
     for s in report.bloated:
         if "bloated description" in " ".join(s.issues):
             actionable.append(("compress", s, f"Description: {len(s.description.split())} words"))
     return actionable
+
 
 def prompt_choice(count: int) -> int:
     """Ask until the answer is an option number from 1 to count, or 0 to skip all."""
@@ -435,6 +463,7 @@ def prompt_choice(count: int) -> int:
         if choice == "0" or (choice.isdigit() and 1 <= int(choice) <= count):
             return int(choice)
         print("      Invalid choice.")
+
 
 def get_options(action_type: str) -> list[tuple[str, str]]:
     """Return (label, handler) options for a given action type."""
@@ -460,6 +489,7 @@ def get_options(action_type: str) -> list[tuple[str, str]]:
         ("Keep as-is", "keep"),
     ]
 
+
 def disable_skill(skill: Skill, write: bool) -> dict | None:
     """Add model_invocation: false to frontmatter."""
     try:
@@ -473,11 +503,13 @@ def disable_skill(skill: Skill, write: bool) -> dict | None:
         print(f"      ⚠ Failed: {e}")
     return None
 
+
 def add_disable_flag(text: str) -> str:
     """Insert model_invocation: false into the frontmatter, creating the frontmatter if absent."""
     if re.match(r"^---\s*\n", text):
         return re.sub(r"^---\s*\n", "---\nmodel_invocation: false\n", text)
     return "---\nmodel_invocation: false\n---\n" + text
+
 
 def remove_skill(skill: Skill, write: bool) -> dict | None:
     """Move a skill's folder, or a rule or agent file alone, into a .trash/ beside it (reversible)."""
@@ -500,6 +532,7 @@ def remove_skill(skill: Skill, write: bool) -> dict | None:
         print(f"      ⚠ Failed: {e}")
     return None
 
+
 def unused_path(folder: Path, name: str, suffix: str) -> Path:
     """Return folder/name+suffix, numbered if needed so an earlier trashed copy is never replaced."""
     target = folder / f"{name}{suffix}"
@@ -508,6 +541,7 @@ def unused_path(folder: Path, name: str, suffix: str) -> Path:
         number += 1
         target = folder / f"{name}.{number}{suffix}"
     return target
+
 
 def compress_skill(skill: Skill, write: bool) -> dict | None:
     """Print the description for manual editing."""
@@ -519,13 +553,16 @@ def compress_skill(skill: Skill, write: bool) -> dict | None:
     print(f"      Target: <{BLOATED_DESC_WORDS} words\n")
     return {"action": "flagged-for-compression", "detail": skill.name, "revert": None}
 
+
 ACTION_HANDLERS = {"disable": disable_skill, "remove": remove_skill, "compress": compress_skill}
+
 
 def read_actions() -> list[dict]:
     """Return the actions saved by earlier runs."""
     if not ACTIONS_FILE.exists():
         return []
     return json.loads(ACTIONS_FILE.read_text()).get("actions", [])
+
 
 def write_actions(actions: list[dict]):
     """Persist actions for later revert."""
@@ -534,6 +571,7 @@ def write_actions(actions: list[dict]):
         "actions": actions,
     }
     ACTIONS_FILE.write_text(json.dumps(data, indent=2))
+
 
 def revert_actions(actions_file: str):
     """Revert previously applied actions."""
@@ -551,7 +589,9 @@ def revert_actions(actions_file: str):
             print(f"    Command: {a['revert']}")
     print("\n  Review and run revert commands manually, or re-run with --write.")
 
+
 # ─── CI Mode ─────────────────────────────────────────────────────────────────
+
 
 def ci_mode(report: AuditReport) -> int:
     """Non-interactive mode for CI. Returns exit code (0=pass, 1=fail)."""
@@ -588,6 +628,7 @@ def ci_mode(report: AuditReport) -> int:
     print("\n  ✅ CI PASS", file=sys.stderr)
     return 0
 
+
 def write_json_report(report: AuditReport, path: Path):
     """Write the full per-skill report as JSON."""
     data = {
@@ -613,27 +654,31 @@ def write_json_report(report: AuditReport, path: Path):
     }
     path.write_text(json.dumps(data, indent=2))
 
+
 # ─── Main ────────────────────────────────────────────────────────────────────
+
 
 def main():
     parser = argparse.ArgumentParser(
         description="Audit AI agent skills & plugins for context bloat, duplicates, and dead weight.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("paths", nargs="*", type=Path,
-                        help="Skill/plugin directories to scan (default: ~/.claude/skills)")
-    parser.add_argument("--ci", action="store_true",
-                        help="Non-interactive CI mode (exit 1 on failure)")
-    parser.add_argument("--budget", type=int, default=DEFAULT_BUDGET,
-                        help=f"Always-on token budget (default: {DEFAULT_BUDGET})")
-    parser.add_argument("--days", type=int, default=30,
-                        help="Look back N days for usage (0=skip usage scan)")
-    parser.add_argument("--json", type=str, metavar="FILE",
-                        help="Write JSON report to file")
-    parser.add_argument("--write", action="store_true",
-                        help="Apply fixes (default: dry run)")
-    parser.add_argument("--revert", type=str, metavar="FILE",
-                        help="Revert actions from a previously saved file")
+    parser.add_argument(
+        "paths", nargs="*", type=Path, help="Skill/plugin directories to scan (default: ~/.claude/skills)"
+    )
+    parser.add_argument("--ci", action="store_true", help="Non-interactive CI mode (exit 1 on failure)")
+    parser.add_argument(
+        "--budget",
+        type=int,
+        default=DEFAULT_BUDGET,
+        help=f"Always-on token budget (default: {DEFAULT_BUDGET})",
+    )
+    parser.add_argument("--days", type=int, default=30, help="Look back N days for usage (0=skip usage scan)")
+    parser.add_argument("--json", type=str, metavar="FILE", help="Write JSON report to file")
+    parser.add_argument("--write", action="store_true", help="Apply fixes (default: dry run)")
+    parser.add_argument(
+        "--revert", type=str, metavar="FILE", help="Revert actions from a previously saved file"
+    )
 
     args = parser.parse_args()
 
@@ -670,6 +715,7 @@ def main():
 
     return 0
 
+
 def save_requested_report(report: AuditReport, json_file: str | None):
     """Write the --json report when one was asked for."""
     if not json_file:
@@ -677,6 +723,7 @@ def save_requested_report(report: AuditReport, json_file: str | None):
     write_json_report(report, Path(json_file))
     # stderr keeps the CI summary on stdout unchanged.
     print(f"\n  📄 JSON report: {json_file}", file=sys.stderr)
+
 
 if __name__ == "__main__":
     main()

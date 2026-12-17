@@ -7,6 +7,7 @@ The ids come from two sources that should agree: `contributes` and `activationEv
 the vscode API calls in the source. Each id is a feature that needs a demo scene or an explicit "not demoed"
 reason in demo/COVERAGE.md; `check-coverage.py` enforces that. Standard library only.
 """
+
 import json
 import re
 import sys

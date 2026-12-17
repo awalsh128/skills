@@ -142,9 +142,14 @@ Secrets (API keys, tokens, passwords) come from environment variables, never fro
 
 ## Finishing
 
-Done when every file you wrote or touched is checked against the rules above, and the repo's build, lint and
-tests have run (or the summary says which could not).
+Done when every file you wrote or touched is checked against the rules above and formatted, and the
+formatter's check mode, the repo's linter, build and tests have run after that (or the summary says which
+could not).
 
-- Say plainly what you could not run.
+- Format and lint only the files you wrote or touched, and fix what your change introduced. Use the repo's
+  format command or configured formatter; where it has none, the language's standard formatter if installed.
+- Make a file pass by changing the file, never the formatter or linter config.
+- When formatting an already unformatted file would bury your change in unrelated diff, leave it and say so in
+  the summary, unless a commit hook or CI enforces formatting.
 - Summarize: what changed, any library chosen or skipped and why, repo conventions that overrode these rules,
   and suggestions for wider violations you left alone.

@@ -91,8 +91,11 @@ class AuditRepo(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             src = Path(d) / "owner" / "demo"
             write(src, "package.json", json.dumps({"name": "demo"}))
-            for cmd in (["init", "-q", "-b", "main"], ["add", "."],
-                        ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"]):
+            for cmd in (
+                ["init", "-q", "-b", "main"],
+                ["add", "."],
+                ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"],
+            ):
                 subprocess.run(["git", *cmd], cwd=src, check=True)
             before = subprocess.run(["git", "status", "--porcelain"], cwd=src, capture_output=True, text=True)
             old = (C.CLONE_URL, C.CHECK_CMD, C.OWNER)
@@ -114,8 +117,13 @@ class AuditRepo(unittest.TestCase):
 
 class ApplyGuards(unittest.TestCase):
     def run_apply(self, *args, env=None):
-        return subprocess.run([sys.executable, str(SCRIPT), "apply", *args], capture_output=True, text=True,
-                              env={**os.environ, "DRIFT_FIX_CMD": "true", **(env or {})}, check=False)
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), "apply", *args],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "DRIFT_FIX_CMD": "true", **(env or {})},
+            check=False,
+        )
 
     def test_refuses_unattended(self):
         out = self.run_apply("--repos", "a", env={"DRIFT_UNATTENDED": "1"})
@@ -164,16 +172,22 @@ class PlanJobs(unittest.TestCase):
         self.assertEqual(jobs[0]["rules"], ["r1", "r2"])
 
     def test_repos_and_categories_get_separate_jobs(self):
-        items = [(self.repo("a"), self.finding("r")), (self.repo("b"), self.finding("r")),
-                 (self.repo("a"), self.finding("s", category="reflow"))]
+        items = [
+            (self.repo("a"), self.finding("r")),
+            (self.repo("b"), self.finding("r")),
+            (self.repo("a"), self.finding("s", category="reflow")),
+        ]
         jobs, _ = drift.plan_jobs(items)
-        self.assertEqual({(j["repo"]["repo"], j["category"]) for j in jobs},
-                         {("a", "pin"), ("b", "pin"), ("a", "reflow")})
+        self.assertEqual(
+            {(j["repo"]["repo"], j["category"]) for j in jobs}, {("a", "pin"), ("b", "pin"), ("a", "reflow")}
+        )
 
     def test_skips_unclassified_unmapped_and_unfixable(self):
-        items = [(self.repo("u", "unclassified"), self.finding("r")),
-                 (self.repo("a"), self.finding("r", category="behavior")),
-                 (self.repo("a"), self.finding("r", fixable=False))]
+        items = [
+            (self.repo("u", "unclassified"), self.finding("r")),
+            (self.repo("a"), self.finding("r", category="behavior")),
+            (self.repo("a"), self.finding("r", fixable=False)),
+        ]
         jobs, skipped = drift.plan_jobs(items)
         self.assertEqual(jobs, [])
         self.assertEqual(len(skipped), 3)
@@ -200,8 +214,12 @@ class FixAndVerify(unittest.TestCase):
 
 class Automerge(unittest.TestCase):
     def test_requires_reviewer_pass(self):
-        out = subprocess.run([sys.executable, str(SCRIPT), "automerge", "--repo", "a", "--pr", "1"],
-                             capture_output=True, text=True, check=False)
+        out = subprocess.run(
+            [sys.executable, str(SCRIPT), "automerge", "--repo", "a", "--pr", "1"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
         self.assertNotEqual(out.returncode, 0)
         self.assertIn("--reviewed", out.stderr)
 

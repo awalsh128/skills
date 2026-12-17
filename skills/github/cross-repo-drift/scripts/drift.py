@@ -177,8 +177,11 @@ def current_repo():
 def gh_token():
     """The token gh already holds, handed to multi-gitter for this process only."""
     out = run(["gh", "auth", "token"])
-    return out.stdout.strip() if not out.returncode and out.stdout.strip() else die(
-        "gh has no token: run `gh auth login`")
+    return (
+        out.stdout.strip()
+        if not out.returncode and out.stdout.strip()
+        else die("gh has no token: run `gh auth login`")
+    )
 
 
 def checklist(repos):
@@ -242,8 +245,18 @@ def classify(root):
         kind = "go"
     else:
         kind = "unclassified"
-    releases = has("release.config.js", "release.config.cjs", "release.config.mjs", ".releaserc",
-                   ".releaserc.json", ".releaserc.yml", ".releaserc.yaml") or "release" in pkg
+    releases = (
+        has(
+            "release.config.js",
+            "release.config.cjs",
+            "release.config.mjs",
+            ".releaserc",
+            ".releaserc.json",
+            ".releaserc.yml",
+            ".releaserc.yaml",
+        )
+        or "release" in pkg
+    )
     return kind, "semantic-release" if releases else "none"
 
 
@@ -365,7 +378,8 @@ def plan_jobs(items):
         else:
             title = f"{job['ctype']}: fix {len(findings)} {category} findings"
         body = "Fixes from the standards source, opened by cross-repo-drift:\n\n" + "\n".join(
-            f"- `{f['rule']}`: {f['message']} ({f['path']})" for f in findings)
+            f"- `{f['rule']}`: {f['message']} ({f['path']})" for f in findings
+        )
         jobs.append(
             {"repo": job["repo"], "category": category, "rules": rules, "title": title[:120], "body": body}
         )
@@ -385,14 +399,23 @@ def apply(args):
     for job in jobs:
         repo = job["repo"]
         command = [
-            mg, "run", shlex.join([sys.executable, os.path.abspath(__file__), "fix-and-verify"]),
-            "--repo", f"{owner()}/{repo['repo']}",
-            "--branch", f"{C.BRANCH_PREFIX}{job['category']}",
-            "--base-branch", repo["base_branch"],
-            "--pr-title", job["title"],
-            "--pr-body", job["body"],
-            "--labels", C.LABEL,
-            "--conflict-strategy", "replace",
+            mg,
+            "run",
+            shlex.join([sys.executable, os.path.abspath(__file__), "fix-and-verify"]),
+            "--repo",
+            f"{owner()}/{repo['repo']}",
+            "--branch",
+            f"{C.BRANCH_PREFIX}{job['category']}",
+            "--base-branch",
+            repo["base_branch"],
+            "--pr-title",
+            job["title"],
+            "--pr-body",
+            job["body"],
+            "--labels",
+            C.LABEL,
+            "--conflict-strategy",
+            "replace",
         ]
         if args.dry_run:
             command.append("--dry-run")
