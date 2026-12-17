@@ -75,9 +75,12 @@ A published version cannot be reused, so inspect the `.vsix` before it ships, no
 
 ## Deployment
 
-Release and publish are two jobs in the same workflow, not two workflows. A release created with
-`GITHUB_TOKEN` does not start another workflow, so a separate `on: release` workflow would silently never run;
-github-cicd already releases with tokens that a single workflow can use.
+Release and publish are two jobs in one workflow, github-cicd's `publish.yml`, not two workflows. A release
+created with `GITHUB_TOKEN` does not start another workflow, so a separate `on: release` workflow would
+silently never run. This fits github-cicd's rule that `publish.yml` is started on its own and never called
+from another workflow, because both jobs run inside it. How it starts, the CI gate, tokens, permissions and
+action pinning all come from github-cicd. The one exception is the `release` environment: github-cicd's npm
+release job runs in it, but here only the publish job does, for the reason under Credentials.
 
 1. **Release job** (semantic-release), with no environment: after the version is known, run `vsce package`
    once and attach the single `.vsix` to the GitHub release as an asset (a GitHub prerelease for a candidate).
@@ -92,7 +95,7 @@ github-cicd already releases with tokens that a single workflow can use.
    - Open VSX first, with the action's default registry.
    - Then the Marketplace, with `registryUrl: https://marketplace.visualstudio.com` and
      `if: ${{ !cancelled() && steps.vsix.outcome == 'success' }}`, so an Open VSX rejection doesn't skip it.
-3. **Credentials**: none stored. Both registries trust the workflow's OIDC token through trusted publishing;
+3. **Credentials**: github-cicd's no-stored-secrets rule applies, through each registry's trusted publishing;
    register this workflow file and the `release` environment as a trusted publisher on the Marketplace and on
    Open VSX, and limit the environment to the release branches. Keeping semantic-release in a job without the
    environment means its plugins never run where a registry would accept the token.

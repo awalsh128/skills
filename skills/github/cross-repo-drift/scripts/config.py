@@ -38,9 +38,6 @@ CATEGORY_COMMIT_TYPES = {
     "agent-config": "chore",
 }
 
-# Types that never release. The repo's own release config has the last word; the repo's CI check enforces it.
-NON_RELEASING_TYPES = ("ci", "chore", "style", "docs", "test", "refactor")
-
 # A PR touching any of these is never eligible for auto-merge, whatever its title says.
 AUTOMERGE_PATH_DENYLIST = (
     ".github/workflows/release.yml",

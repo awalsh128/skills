@@ -96,8 +96,9 @@ A test describes what the unit does for its callers, so it survives any refactor
 - Replace what crosses a process or time boundary: network, external services, databases, the system clock,
   randomness, environment. Prefer a simple fake or the framework's fake timers to a mock that scripts every
   call.
-- Mock only what you own an interface to, and assert on a mock's calls only when that call is the behavior
-  under test (for example, "sends the receipt email").
+- A mock is allowed at such a boundary, including a third-party library that crosses it, when a fake would
+  cost more than it is worth. Assert on a mock's calls only when that call is the behavior under test (for
+  example, "sends the receipt email").
 
 ### Isolated, parallel, deterministic
 
