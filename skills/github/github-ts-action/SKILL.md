@@ -3,8 +3,8 @@ name: github-ts-action
 description:
   Use when the project is a TypeScript GitHub Action (it has or needs an action.yml) and the user wants a new
   one, a new input, output or feature, a standards review, or says "github-ts-action". Not for general
-  TypeScript outside an Action (use typescript), composite or Docker actions, reusable workflows, or the
-  action's README (use create-readme).
+  TypeScript outside an Action (use typescript), composite or Docker actions, reusable workflows (use
+  github-cicd), or the action's README (use create-readme).
 ---
 
 # github-ts-action
@@ -13,9 +13,8 @@ This skill applies the user's conventions for TypeScript GitHub Actions. Exempla
 https://github.com/awalsh128/cache-apt-pkgs-action on branch `main-2` (read a local clone only if one exists;
 otherwise `gh api repos/awalsh128/cache-apt-pkgs-action/contents/<path>?ref=main-2`).
 
-For repository files outside the action's code (editor, formatting, commit lint, issue forms), also use the
-`dev-powerpack-exemplars` skill and its `common`, `conventional-commits` and `node` sets. Where it differs
-from this skill, follow this skill and list the difference in the summary.
+If the `dev-powerpack-exemplars` skill is available, use it alongside this one for files outside the action's
+code; where the two differ, follow this skill and list the difference in the summary.
 
 ## Modes
 
@@ -61,7 +60,7 @@ AGENTS.md                  agent rules (see references/ci-and-release.md)
    `snake_case` (match `action.yml`); output names are `kebab-case`; TypeScript fields are camelCase.
 3. **`runAction(inputs, ...deps)` is the testable core.** Wrap logic in an `ActionRunner` class with
    dependencies (cache, command runner, logger) passed to the constructor, and export a plain `runAction`
-   function over it. No `process.env` or `@actions/core` reads inside; tests pass mocks.
+   function over it. No `process.env` or `@actions/core` reads inside; tests pass fakes.
 4. **Fail explicitly.** `main()` wraps everything in try/catch and calls `core.setFailed(message)` with
    `error instanceof Error ? error.message : String(error)`. No silent fallbacks.
 5. **Diagnostics are optional and never fatal.** Upload logs as an artifact only when `debug` or on failure,
@@ -107,8 +106,9 @@ AGENTS.md                  agent rules (see references/ci-and-release.md)
 - Vitest with v8 coverage over `src/**/*.ts` excluding `src/index.ts` (config in `references/configs.md`). Run
   as `vitest run --coverage`.
 - Write the tests with the `unit-tests` skill alongside this one.
-- Mock at the dependency seam (`vi.mock` on the library, or hand-built mock objects cast `as never`), not by
-  patching internals.
+- The boundaries to replace are the `@actions/*` libraries, the command runner and the network. Pass typed
+  fakes through `runAction`'s dependencies; use `vi.mock` on the library only where no dependency is passed
+  in.
 - CI also enforces `type-coverage --at-least 95`.
 
 ## CI, release and repo tooling

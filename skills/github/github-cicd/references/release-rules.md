@@ -30,3 +30,20 @@ not to every workflow edit.
     GitHub release, then ask the registry for the exact version (`npm view <pkg>@<version> version`) and retry
     for a few minutes before calling it a failure. Don't treat `latest` still showing the old version as a
     failed release, and never re-run a release because of it.
+
+## Release types
+
+The one table of which commit type releases what. These are semantic-release's defaults (its commit analyzer
+with the Angular preset); a repo's own `preset` or `releaseRules` can change them.
+
+| Commit                                                                                | Release |
+| ------------------------------------------------------------------------------------- | ------- |
+| Any type with a `BREAKING CHANGE:` footer                                             | major   |
+| `feat`                                                                                | minor   |
+| `fix`, `perf`                                                                         | patch   |
+| A title starting `Revert` or `revert:`, with `This reverts commit <sha>.` in the body | patch   |
+| `build`, `chore`, `ci`, `docs`, `refactor`, `style`, `test`                           | none    |
+
+The footer triggers the major; `!` is the title convention that goes with it, so always write both. Under
+these defaults a `!` title without the footer, even `feat!:`, releases nothing, because the preset cannot
+parse the title.

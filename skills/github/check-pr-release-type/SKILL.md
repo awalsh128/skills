@@ -56,8 +56,9 @@ request has a release preview comment, take the planned version from it instead 
 
 4. **Compare.** The highest class sets the expected title: breaking → `<type>!:` plus a `BREAKING CHANGE:`
    footer saying what users must change; feature → `feat:`; fix → `fix:` or `perf:`; none → a non-releasing
-   type (`chore:`, `refactor:`, `docs:`, `test:`, `ci:`, `build:`). Apply the repo's `releaseRules` where they
-   differ. In a monorepo, check the changed paths fall in the package the title's scope names. Check the
+   type (`build:`, `chore:`, `ci:`, `docs:`, `refactor:`, `style:`, `test:`). The full table is in
+   `github-cicd/references/release-rules.md`, under "Release types". Apply the repo's `releaseRules` where
+   they differ. In a monorepo, check the changed paths fall in the package the title's scope names. Check the
    body's breaking change answer agrees too.
 
 Done when every changed file has a class and the title has a verdict.

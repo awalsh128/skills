@@ -39,7 +39,8 @@ The platform already parses and formats most things; reach for these before a re
 ### Types and modules
 
 - Derive types with `ReturnType`, `typeof` and `satisfies`.
-- The shared core module is `core.ts` or `common.ts`.
+- `code-design` decides whether to create a shared core module and what to name it; the file takes a `.ts`
+  extension.
 
 ### Comments
 

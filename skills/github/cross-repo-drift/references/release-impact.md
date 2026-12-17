@@ -6,9 +6,9 @@ skill only enables auto-merge, after the reviewer passes, and never decides elig
 
 ## The check passes only if all three hold
 
-1. **Title type doesn't release.** The type is non-releasing (`ci`, `chore`, `style`, `docs`, `test`,
-   `refactor`) under that repo's own release config, confirmed by parsing it or by the release workflow's dry
-   run.
+1. **Title type doesn't release.** The type is non-releasing (`build`, `chore`, `ci`, `docs`, `refactor`,
+   `style`, `test`; the full table is in `github-cicd/references/release-rules.md`, under "Release types")
+   under that repo's own release config, confirmed by parsing it or by the release workflow's dry run.
 2. **Safe paths only.** The PR touches none of the denylist in `scripts/config.py`: the release and promote
    workflows, `.github/chainguard`, `.github/rulesets`, version or dependency fields of `package.json`, or
    lockfiles. Security-sensitive paths are excluded even when the title looks harmless.
