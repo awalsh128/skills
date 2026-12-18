@@ -23,6 +23,10 @@ INDEX_FILE = "todo-index.md"
 PAGE_SIZE = 2
 LOGIN = "me"
 OTHER_LOGIN = "someone-else"
+PRIVATE_DIRECTORY = "client-secret"
+UPDATED_LINE = r"Updated \d{4}-\d\d-\d\d \d\d:\d\d [\w+-]+ by \w[\w.-]*"
+# One fixed moment for every stamp, so a minute that passes during a command cannot add an "Updated" line.
+NOW = datetime(2026, 3, 4, 5, 6, tzinfo=timezone.utc)
 
 
 def note_text(*items, title="Work"):
@@ -89,6 +93,12 @@ class FakeGitHub:
         file = INDEX_FILE if self.gists[gist_id]["description"] == INDEX else "todo.md"
         return self.git("show", f"main:{file}", cwd=repo)
 
+    def published(self):
+        """All that GitHub holds: each description, and every commit with its author, message and content."""
+        log = ("log", "--all", "--patch", "--format=%an <%ae>%n%cn <%ce>%n%B")
+        histories = [self.git(*log, cwd=self.root / f"{gist_id}.git") for gist_id in self.gists]
+        return "\n".join([*(gist["description"] for gist in self.gists.values()), *histories])
+
     def items(self, gist_id):
         return [line for line in self.text(gist_id).splitlines() if line.startswith("- [")]
 
@@ -148,6 +158,9 @@ class TodoNoteTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name).resolve()
         self.github = FakeGitHub(self.root)
+        clock = mock.patch.object(todo_note, "datetime")
+        clock.start().now.return_value = NOW
+        self.addCleanup(clock.stop)
         for patch in (
             mock.patch.object(todo_note.subprocess, "run", self.github.run),
             mock.patch.object(todo_note.time, "sleep"),
@@ -735,6 +748,72 @@ class LookupTest(TodoNoteTest):
         err = self.fail_with("add", "Work", "new")
 
         self.assertIn(f"{self.url(note)} has no file todo.md", err)
+
+
+class PrivacyTest(TodoNoteTest):
+    def setUp(self):
+        super().setUp()
+        home = self.root / "home"
+        directory = home / PRIVATE_DIRECTORY
+        directory.mkdir(parents=True)
+        self.enterContext(mock.patch.dict(os.environ, {"HOME": str(home)}))
+        self.enterContext(contextlib.chdir(directory))
+
+    def updated_lines(self):
+        lines = self.github.published().splitlines()
+        return [line[1:] for line in lines if line.startswith("+Updated ")]
+
+    def agents(self):
+        return [line.rpartition(" by ")[2] for line in self.updated_lines()]
+
+    def test_writes_from_a_private_directory_publish_no_path(self):
+        cases = {"new note": ("add", "New", "one"), "tick": ("done", "Work", "a"), "list": ("list",)}
+        for name, command in cases.items():
+            with self.subTest(name):
+                self.github.gists.clear()
+                # Duplicates make one command merge, leave a pointer and rename a gist too.
+                self.note("- [ ] a", created_at="2026-01-01T00:00:00Z")
+                self.note("- [ ] b", created_at="2026-01-02T00:00:00Z")
+
+                self.succeed(*command)
+
+                published = self.github.published()
+                self.assertNotIn(PRIVATE_DIRECTORY, published)
+                self.assertNotIn(self.root.name, published)
+                self.assertNotIn("~", published)
+
+    def test_updated_line_holds_only_the_time_and_the_agent(self):
+        self.succeed("add", "Work", "one")
+
+        note_line, index_line = self.updated_lines()
+        self.assertRegex(note_line, rf"\A{UPDATED_LINE}\Z")
+        self.assertRegex(index_line, rf"\A{UPDATED_LINE}\Z")
+
+    def test_updated_line_user_name_that_is_a_path_is_not_published(self):
+        names = {
+            "path": f"/home/{PRIVATE_DIRECTORY}",
+            "windows path": f"C:\\Users\\{PRIVATE_DIRECTORY}",
+            "home": f"~{PRIVATE_DIRECTORY}",
+            "parent": "..",
+            "markdown": f"[x](file:{PRIVATE_DIRECTORY})",
+            "two words": f"me in {PRIVATE_DIRECTORY}",
+        }
+        for case, user in names.items():
+            with self.subTest(case), mock.patch.dict(os.environ, {"LOGNAME": user}):
+                os.environ.pop("CLAUDECODE", None)
+                self.github.gists.clear()
+
+                self.succeed("add", "Work", "one")
+
+                self.assertEqual(self.agents(), [todo_note.UNNAMED_AGENT] * 2)  # the note and the index
+
+    def test_updated_line_plain_user_name_is_shown(self):
+        with mock.patch.dict(os.environ, {"LOGNAME": "ann.lee-2"}):
+            os.environ.pop("CLAUDECODE", None)
+
+            self.succeed("add", "Work", "one")
+
+        self.assertEqual(self.agents(), ["ann.lee-2"] * 2)
 
 
 class GitConfigTest(TodoNoteTest):

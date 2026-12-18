@@ -19,8 +19,7 @@ Run it with `python3 <skill dir>/scripts/todo_note.py <command>`; `--help` lists
 
 A secret gist is unlisted, not private: anyone with the link can read it. Keep secrets, tokens, and private or
 client data out of the note's name and its items. Describe the step instead, such as "Add the API key to the
-deploy settings". Each note also shows the directory the command ran in, so when that path names something
-private, run the command from another directory.
+deploy settings".
 
 ## Steps
 

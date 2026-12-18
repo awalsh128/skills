@@ -39,6 +39,8 @@ COMMAND_TIMEOUT_SECONDS = 60
 CREATED_CACHE_SECONDS = 60 * 60  # far longer than GitHub's gist list lags behind
 
 GIST_ID_PATTERN = re.compile(r"[0-9a-f]+")
+AGENT_PATTERN = re.compile(r"\w[\w.-]*")
+UNNAMED_AGENT = "someone"
 
 ITEM_PATTERN = re.compile(r"^(\s*[-*+] )\[([ xX])\] (.+)$")
 INDEX_ROW_PATTERN = re.compile(r"^- \[.*\]\(\S+/([0-9a-f]+)\): (archived|\d+ open)$")
@@ -329,14 +331,18 @@ def checkout(gist: Gist) -> Iterator[Checkout]:
         yield Checkout(root, file, text)
 
 
+def agent_name() -> str:
+    """Who is writing. A user name that is not one plain word could be a path, so it is not shown."""
+    if os.environ.get("CLAUDECODE"):
+        return "claude"
+    user = getpass.getuser()  # comes from the environment, so it can hold anything
+    return user if AGENT_PATTERN.fullmatch(user) else UNNAMED_AGENT
+
+
 def updated_line() -> str:
+    """When and by whom, and nothing else: anyone with the link reads it, so no directory or path."""
     moment = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z")
-    agent = "claude" if os.environ.get("CLAUDECODE") else getpass.getuser()
-    directory = str(Path.cwd())
-    home = str(Path.home())
-    if directory == home or directory.startswith(home + os.sep):
-        directory = "~" + directory.removeprefix(home)
-    return f"Updated {moment} by {agent} in `{directory}`"
+    return f"Updated {moment} by {agent_name()}"
 
 
 def parse_line(line: str) -> Item | str:
