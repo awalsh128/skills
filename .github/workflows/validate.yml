@@ -37,6 +37,8 @@ jobs:
         run: python3 -m unittest discover -s skills/github/cleanup-branches/scripts
       - name: Test the cross-repo-drift script
         run: python3 -m unittest discover -s skills/github/cross-repo-drift/scripts
+      - name: Test the todo-note script
+        run: python3 -m unittest discover -s skills/dev/todo-note/scripts
       - name: Check manifests and skills
         run: python3 scripts/validate.py
 
