@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: multi-step-work-keeps-a-note
+expected_outcome: |
+  Multi-step work creates a note unasked, ticks each item as it finishes, then archives it.
+context:
+  scaffold_script: place-files.sh
