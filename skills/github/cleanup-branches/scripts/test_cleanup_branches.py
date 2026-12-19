@@ -186,6 +186,35 @@ class CleanupTest(unittest.TestCase):
 
         self.assert_both_deleted("old")
 
+    def test_apply_empty_local_branch_at_someone_elses_commit_deletes(self):
+        # Regression: an empty local branch whose tip someone else authored was kept, 2026-12-19.
+        self.world.commit("theirs", OTHER)
+        self.world.git("push", "origin", "main")
+        self.world.git("branch", "old", "main")
+
+        result = self.world.run("--apply")
+
+        self.assertNotIn("old", self.world.local_branches())
+        self.assertIn("deleted: local old", result.stdout)
+
+    def test_apply_empty_origin_branch_at_someone_elses_commit_keeps(self):
+        self.world.commit("theirs", OTHER)
+        self.world.git("push", "origin", "main", "main:old")
+
+        result = self.world.run("--apply")
+
+        self.assertIn("old", self.world.origin_branches())
+        self.assertIn("kept: origin old", result.stdout)
+
+    def test_apply_empty_local_branch_in_worktree_keeps(self):
+        self.world.commit("theirs", OTHER)
+        self.world.git("push", "origin", "main")
+        self.world.git("worktree", "add", "-b", "old", str(self.world.root / "tree"), "main")
+
+        self.world.run("--apply")
+
+        self.assertIn("old", self.world.local_branches())
+
     def test_apply_cherry_picked_patch_deletes(self):
         sha = self.world.branch("feat")
         self.world.commit("unrelated")
