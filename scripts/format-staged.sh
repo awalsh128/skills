@@ -5,9 +5,12 @@
 # has lint findings blocks the commit; every such file is reported in one run.
 # Exit 1 blocks the commit; messages go to stderr.
 
+# shellcheck source=lib/scripts-common/all.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/scripts-common/all.sh"
+
+# Blocks the commit with an error that names the hook.
 fail() {
-  echo "pre-commit: $*" >&2
-  exit 1
+  console_die "pre-commit: $*"
 }
 
 # Eval inputs (evals/**/files/, including nested AGENTS.md) are test data, and some break formatting rules on
@@ -24,7 +27,7 @@ ruff_checked=
 # pinned in requirements.txt, so a different ruff on PATH fails here.
 ensure_ruff() {
   [ -n "$ruff_checked" ] && return 0
-  command -v ruff > /dev/null 2>&1 ||
+  cmd_exists ruff ||
     fail "ruff is not on PATH; install it with python3 -m pip install -r requirements.txt in a venv on PATH"
   pin=$(sed -n 's/^ruff==\([0-9][0-9.]*\)[[:space:]]*$/\1/p' requirements.txt)
   [ -n "$pin" ] || fail "requirements.txt has no ruff==X.Y.Z pin"
@@ -53,8 +56,8 @@ prettier_skips() {
   return 1
 }
 
-tmp=$(mktemp -d) || exit 1
-trap 'rm -rf "$tmp"' EXIT
+tempdir_make tmp
+[ -n "$tmp" ] || fail "could not create a temp folder"
 staged="$tmp/staged"
 blob="$tmp/blob"
 out="$tmp/out"
