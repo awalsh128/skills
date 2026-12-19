@@ -323,7 +323,10 @@ def is_mine(repo: Repo, branch: Branch, viewer: Viewer) -> bool:
         return False
     base = f"refs/remotes/origin/{repo.default_branch}"
     authors = git(repo.path, "log", "--format=%ae", f"{base}..{branch.sha}").split()
-    # Nothing unique to the branch: judge by its tip.
+    if not authors and branch.scope == LOCAL:
+        # Nothing unique to a local branch: it holds nobody's work, so deleting it loses nothing.
+        return True
+    # Nothing unique to an origin branch: someone may have cut it to use, so judge by its tip.
     if not authors:
         authors = git(repo.path, "log", "-1", "--format=%ae", branch.sha).split()
     return bool(authors) and all(author.lower() in viewer.emails for author in authors)
