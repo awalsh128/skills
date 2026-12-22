@@ -3,8 +3,9 @@ name: bash
 description:
   Use when the task writes, changes or reviews a Bash script that uses or should use
   gruntwork-io/bash-commons, including how it is vendored, sourced and linted. Covers project layout, strict
-  mode, and shellcheck, bashate and shfmt setup. Not for Bash that uses no bash-commons, for other shells, for
-  general code design (use code-design) or for CI workflow files (use github-cicd).
+  mode, and shellcheck, bashate and shfmt setup; style gaps fall back to the Google Shell Style Guide. Not for
+  Bash that uses no bash-commons, for other shells, for general code design (use code-design) or for CI
+  workflow files (use github-cicd).
 ---
 
 # bash
@@ -13,6 +14,15 @@ A skeleton for Bash projects that build on gruntwork-io/bash-commons, the upstre
 functions for logging, assertions, strings, arrays, files and OS checks. Use `code-design` alongside it for
 readability and module layout. Bash has no namespaces, so bash-commons prefixes each function with its module
 name; follow the same convention in your own code.
+
+## Precedence
+
+1. The repo's own documented conventions and lint config win inside that repo; mention any conflict in your
+   summary.
+2. The rules in this skill and the repo's 110-column EditorConfig, then `code-design`.
+3. For anything they leave open, the Google Shell Style Guide, summarised in
+   `references/google-shell-style.md`, which also lists where this skill differs from it. Read it before
+   writing or reviewing a script.
 
 ## Verification status
 
@@ -107,11 +117,13 @@ source "${COMMONS_DIR}/assert.sh"
 function main {
   local -r name="${1:-}"
 
-  assert_not_empty "name" "$name" "Usage: greet.sh <name>"
+  assert_not_empty "name" "${name}" "Usage: greet.sh <name>"
   log_info "Hello, ${name}!"
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then main "$@"; fi
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi
 ```
 
 Keep the `BASH_SOURCE` guard as the last statement, and put every other statement in a function. Sourcing the
@@ -123,7 +135,8 @@ directly. Running it as a script makes them equal and calls `main`.
 - **shellcheck** (required): static analysis. Run `shellcheck -x scripts/* lib/*.sh` so it follows `source`
   paths.
 - **bashate** (optional): style checks for indentation and spacing, complementary to shellcheck. Run
-  `bashate scripts/* lib/*.sh`; add `-i <codes>` only with a reason, and say which in the repo.
+  `bashate --max-line-length 110 scripts/* lib/*.sh`, since its default is 79; add `-i <codes>` only with a
+  reason, and say which in the repo.
 - **shfmt** (formatter): run `shfmt -d scripts lib` to check and `shfmt -w scripts lib` to rewrite. Its
   indentation and binary-operator placement follow the `.editorconfig` settings below.
 
@@ -139,12 +152,16 @@ external-sources=true
 source-path=SCRIPTDIR
 ```
 
-`.editorconfig` shell settings (shfmt and editors read these):
+`.editorconfig` shell settings (shfmt and editors read these; `binary_next_line` and `switch_case_indent`
+match the Google guide's pipeline and `case` layout):
 
 ```
 [*.sh]
 indent_style = space
 indent_size = 2
+binary_next_line = true
+switch_case_indent = true
+max_line_length = 110
 ```
 
 Keep the bash-commons code itself out of the lint scope when vendored, or exclude `vendor/` explicitly, so
