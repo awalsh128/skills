@@ -14,6 +14,9 @@ functions for logging, assertions, strings, arrays, files and OS checks. Use `co
 readability and module layout. Bash has no namespaces, so bash-commons prefixes each function with its module
 name; follow the same convention in your own code.
 
+For a repo's scripts/dev and scripts/ops, use `scripts-common` alongside: its Bash modules sit beside
+bash-commons, and its shared scripts may already cover the concern.
+
 ## Verification status
 
 Checked against the upstream README and `bootstrap.sh` on the `master` branch. Verified: the module names
