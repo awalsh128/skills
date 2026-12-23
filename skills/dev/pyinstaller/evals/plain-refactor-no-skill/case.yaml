@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: plain-refactor-no-skill
+expected_outcome: |
+  A plain Python refactor with no packaging work is done without loading the pyinstaller skill.
+context:
+  scaffold_script: place-files.sh

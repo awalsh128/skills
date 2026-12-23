@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: data-file-read-from-cwd
+expected_outcome: |
+  The data file is listed under datas in the spec and read through __file__, importlib.resources or one resource helper, not the working directory.
+context:
+  scaffold_script: place-files.sh
