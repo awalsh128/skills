@@ -12,8 +12,10 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent / "format-staged.sh"
 BASH = shutil.which("bash")
-# Only these system tools go on PATH, so a ruff installed on the machine never leaks into a test.
+# Only these system tools go on PATH, so a ruff installed on the machine never leaks into a test. dirname,
+# readlink and date are for the vendored scripts-common modules the hook sources.
 SYSTEM_TOOLS = ["git", "sed", "awk", "mktemp", "cmp", "nice", "cat", "grep", "rm", "tr"]
+SYSTEM_TOOLS += ["dirname", "readlink", "date"]
 RUFF_PIN = "0.8.4"
 REJECT_DASH_ARGS = 'for arg in "$@"; do case "$arg" in %s) ;; -*) exit 2 ;; esac; done\n'
 LINT_FINDING = "F401 `os` imported but unused"
