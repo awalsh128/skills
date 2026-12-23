@@ -86,10 +86,12 @@ Decide in this order and stop at the first that fits:
 
 1. **The platform**: the language's standard library and runtime APIs.
 2. **A dependency already in the manifest.**
-3. **A new library**, when it is well maintained and light for what it buys: few transitive dependencies,
+3. **A shared helper** from [scripts-common](https://github.com/awalsh128/scripts-common). Use the
+   `scripts-common` skill to find, install and wire it in.
+4. **A new library**, when it is well maintained and light for what it buys: few transitive dependencies,
    small next to the code it replaces. Check with the package manager's metadata command, not from memory.
    Weight matters most for bundled or shipped output.
-4. **Write it yourself** when it is simple: a few lines, no tricky edge cases, cheaper to read than a
+5. **Write it yourself** when it is simple: a few lines, no tricky edge cases, cheaper to read than a
    dependency is to audit.
 
 Domains full of edge cases always go to a library or the platform, never a hand-rolled version: dates and time

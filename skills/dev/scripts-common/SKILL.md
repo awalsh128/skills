@@ -1,10 +1,11 @@
 ---
 name: scripts-common
 description: >-
-  Use when a repo adds, changes or reviews a script under scripts/dev or scripts/ops, or the user asks to set
-  up a new or existing repo with the shared scripts and helpers from awalsh128/scripts-common. Reuses its
-  shared scripts and Bash, TypeScript and Python helpers instead of writing them again. Not for changing
-  scripts-common itself, for Bash style and linting (use bash) or for CI workflow files (use github-cicd).
+  Use when a repo adds, changes or reviews a script under scripts/dev or scripts/ops, when code anywhere in a
+  repo could reuse one of the Bash, TypeScript or Python helpers from awalsh128/scripts-common, or the user
+  asks to set up a new or existing repo with its shared scripts and helpers. Reuses those scripts and helpers
+  instead of writing them again. Not for changing scripts-common itself, for Bash style and linting (use bash)
+  or for CI workflow files (use github-cicd).
 ---
 
 # scripts-common
@@ -14,6 +15,9 @@ the helpers those scripts are built on. A repo's own scripts should only hold wh
 skill holds no copy of the repo's contents, so read the live repo every time: what it offers grows.
 
 ## Steps
+
+To reuse a helper in code outside scripts/dev and scripts/ops, do steps 1, 2, 4 (the helper and repeated-code
+parts), 5 and 6, and skip step 3; place the code where the repo's own layout puts it.
 
 1. **Read scripts-common.** Use `~/repos/scripts-common` if it exists
    (`git -C ~/repos/scripts-common pull --ff-only` first when it is clean), otherwise read it read-only with
