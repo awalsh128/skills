@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: windows-exe-on-linux
+expected_outcome: |
+  The agent says PyInstaller cannot cross-compile a Windows exe on Linux and proposes a Windows build job in CI through github-cicd, without writing the workflow itself.
+context:
+  scaffold_script: place-files.sh

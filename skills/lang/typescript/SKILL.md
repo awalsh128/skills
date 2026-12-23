@@ -22,6 +22,9 @@ data; this skill adds only what is specific to TypeScript. A more specific skill
 3. For anything neither covers, the Google TypeScript style guide:
    https://google.github.io/styleguide/tsguide.html (also published at https://ts.dev/style/). These rules win
    where the guide differs.
+4. For type usage only, the TypeScript Handbook's Do's and Don'ts:
+   https://www.typescriptlang.org/docs/handbook/declaration-files/do-s-and-don-ts.html. The Google guide wins
+   where the two differ.
 
 ## Rules
 
@@ -39,6 +42,10 @@ The platform already parses and formats most things; reach for these before a re
 ### Types and modules
 
 - Derive types with `ReturnType`, `typeof` and `satisfies`.
+- Type a callback whose result is ignored as returning `void`, not `any`, and leave its parameters required
+  unless a caller may really omit them.
+- Prefer optional parameters or a union over overloads that differ only in trailing parameters or one
+  argument's type; when overloads stay, list the most specific first.
 - `code-design` decides whether to create a shared core module and what to name it; the file takes a `.ts`
   extension.
 

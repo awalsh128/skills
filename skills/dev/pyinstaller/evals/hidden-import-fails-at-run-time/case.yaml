@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: hidden-import-fails-at-run-time
+expected_outcome: |
+  A ModuleNotFoundError in the frozen app is traced through the warnings file and fixed once in the spec or a hook, followed by a rebuild and a smoke test of the binary.
+context:
+  scaffold_script: place-files.sh
