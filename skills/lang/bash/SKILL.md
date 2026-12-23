@@ -2,10 +2,11 @@
 name: bash
 description:
   Use when the task writes, changes or reviews a Bash script that uses or should use
-  gruntwork-io/bash-commons, including how it is vendored, sourced and linted. Covers project layout, strict
-  mode, and shellcheck, bashate and shfmt setup; style gaps fall back to the Google Shell Style Guide. Not for
-  Bash that uses no bash-commons, for other shells, for general code design (use code-design) or for CI
-  workflow files (use github-cicd).
+  gruntwork-io/bash-commons, including how it is vendored, sourced and linted, or when it lints, fixes or
+  formats any shell script with shellcheck and shfmt. Covers project layout, strict mode, and shellcheck,
+  bashate and shfmt setup; style gaps fall back to the Google Shell Style Guide. Not for other work on Bash
+  that uses no bash-commons or on other shells, for general code design (use code-design) or for CI workflow
+  files (use github-cicd).
 ---
 
 # bash
@@ -31,7 +32,7 @@ Checked against the upstream README and `bootstrap.sh` on the `master` branch. V
 and the `log_info`, `log_warn` and `log_error` functions. Taken from the README only, so confirm them in the
 pinned tag: `assert_not_empty` and `os_is_ubuntu`. The shellcheck, shfmt and bashate flags below come from
 those tools' documentation, not from this repo, so run `--help` on the installed versions before relying on
-them.
+them. The lint workflow and pitfalls below were tested with shellcheck 0.11.0 and 0.12.0 and shfmt 3.15.0.
 
 ## Project layout
 
@@ -83,6 +84,16 @@ source "${COMMONS_DIR}/log.sh"
 
 Adjust the relative path to where the script sits. The `shellcheck source=` directive tells the linter where
 the file is, so `shellcheck -x` can follow it.
+
+For what bash-commons lacks, [awalsh128/scripts-common](https://github.com/awalsh128/scripts-common) offers
+Bash modules that suit any script, not only scripts/dev and scripts/ops: colour headings and step markers,
+command checks, the script's folder and repo root, git branch and clean-tree checks, dry runs, prompts,
+polling with a timeout, temp files removed on exit, usage from the header comment and running as root or
+another user, plus Debian and Ubuntu package and service setup (checked 2026-12-23). Whether to use a helper
+at all follows `code-design`'s "Reuse before writing" order. Where both libraries cover a concern, such as
+logging or checking that a command is installed, use bash-commons: its log functions write every level to
+stderr and keep stdout for the script's output. Use the `scripts-common` skill for how to install, source and
+update its modules.
 
 ## Strict mode
 
@@ -138,7 +149,8 @@ directly. Running it as a script makes them equal and calls `main`.
   `bashate --max-line-length 110 scripts/* lib/*.sh`, since its default is 79; add `-i <codes>` only with a
   reason, and say which in the repo.
 - **shfmt** (formatter): run `shfmt -d scripts lib` to check and `shfmt -w scripts lib` to rewrite. Its
-  indentation and binary-operator placement follow the `.editorconfig` settings below.
+  indentation and binary-operator placement follow the `.editorconfig` settings below. shfmt ignores
+  `.editorconfig` if formatting flags such as `-i` or `-ci` are passed, so don't pass them.
 
 Wire all three into one check (for example a `make lint` target or an npm script) that CI and developers both
 run.
@@ -150,10 +162,21 @@ run.
 ```
 external-sources=true
 source-path=SCRIPTDIR
+enable=require-variable-braces,require-double-brackets
 ```
 
+The `enable` rules depend on the shellcheck version, so run `shellcheck --version` first:
+
+- 0.12.0 or newer: rules can go in `.editorconfig` under `[*.sh]` instead, with no spaces after the commas
+  (spaces cause SC1134):
+  `shellcheck.enable = require-variable-braces,require-double-brackets,require-double-equals`
+- 0.11.0: ignores that key. Use the `enable` line in `.shellcheckrc` above. `require-double-equals` is not
+  available, and is silently ignored.
+- Use `shellcheck --list-optional` to see which rules the installed version supports.
+
 `.editorconfig` shell settings (shfmt and editors read these; `binary_next_line` and `switch_case_indent`
-match the Google guide's pipeline and `case` layout):
+match the Google guide's pipeline and `case` layout). `switch_case_indent` and `space_redirects` are shfmt
+settings:
 
 ```
 [*.sh]
@@ -167,6 +190,25 @@ max_line_length = 110
 Keep the bash-commons code itself out of the lint scope when vendored, or exclude `vendor/` explicitly, so
 failures point at your code. Compatibility note: upstream targets Bash 3 and Linux distributions. Write to the
 oldest Bash your scripts must run on, and test on that version.
+
+## Fix, format and verify
+
+Run from the repo root. The `':!vendor/'` pathspec skips the vendored bash-commons:
+
+1. Fix: `git ls-files -z '*.sh' ':!vendor/' | xargs -0 shellcheck -f diff | git apply`
+2. Format: `git ls-files -z '*.sh' ':!vendor/' | xargs -0 shfmt -w`
+3. Verify: `git ls-files -z '*.sh' ':!vendor/' | xargs -0 shellcheck`
+4. Fix whatever remains by hand, then repeat step 3 until it is clean.
+
+Pitfalls:
+
+- `git ls-files` skips untracked files. `git add` new scripts first.
+- Don't feed `find .` paths to `git apply`; the leading `./` fails with "invalid path".
+- "No valid patches in input" means the diff was empty: nothing to fix, nothing auto-fixable, or config not
+  being read. To tell which, pass the rules directly:
+  `shellcheck -o require-variable-braces,require-double-brackets <file>`
+- SC2250 (braces) and SC2292 (`[[ ]]`) auto-fix. SC2338 (`=` to `==`) must be fixed by hand.
+- Only change `=` to `==` inside `[[ ]]` in Bash/Ksh scripts, never in POSIX `sh` scripts.
 
 ## Testing
 
