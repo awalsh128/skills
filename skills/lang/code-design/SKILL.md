@@ -14,7 +14,8 @@ common advice differs. A language skill (for example `typescript`) adds the spec
 
 Use `/mattpocock-skills:codebase-design` alongside it when the task is designing or deepening a module's
 interface or deciding where a seam goes; this skill covers conventions, not interface design. For review mode
-against a base commit or spec, use `/mattpocock-skills:code-review` and apply these rules as its standards.
+against a base commit or spec, use `/mattpocock-skills:code-review` and apply these rules as its standards. If
+either skill is unavailable, continue with these rules.
 
 ## Precedence
 

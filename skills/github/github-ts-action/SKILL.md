@@ -96,8 +96,8 @@ AGENTS.md                  agent rules (see references/ci-and-release.md)
   bundle, commit `dist/` instead of gitignoring it, let CI rebuild it and fail on
   `git diff --exit-code -- dist`, and mark it generated in `.gitattributes`
   (`dist/** -diff linguist-generated=true`).
-- **Formatting**: Prettier `printWidth` 110. Lint with ESLint flat config and `@typescript-eslint/parser`.
-- **Bash**: `shellcheck`-clean with `set -euo pipefail`.
+- **Formatting**: the `project-setup` baseline. Lint with ESLint flat config and `@typescript-eslint/parser`.
+- **Bash**: any shell script follows the `bash` skill.
 - **Branding**: `action.yml` has `name`, `description`, `author`, `branding` (Feather icon and color), and
   every input and output has a `description`. Defaults for booleans are the strings `"true"`/`"false"`.
 

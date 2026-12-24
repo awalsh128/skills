@@ -89,8 +89,10 @@ Do not restate these rules here; the tools own them and keep them current.
 Use these alongside when the task fits; they own their topics, so this skill does not copy them.
 
 - `unit-tests` for the tests a change needs.
-- `/mattpocock-skills:codebase-design` when the task is designing a module's interface or seam.
-- `/mattpocock-skills:code-review` for a review against a base commit; apply these rules as its standards.
+- `/mattpocock-skills:codebase-design` when the task is designing a module's interface or seam; if it is
+  unavailable, continue with these rules.
+- `/mattpocock-skills:code-review` for a review against a base commit; apply these rules as its standards. If
+  it is unavailable, continue with these rules.
 
 ## Finishing
 
