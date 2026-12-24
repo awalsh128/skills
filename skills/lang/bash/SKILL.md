@@ -153,7 +153,7 @@ directly. Running it as a script makes them equal and calls `main`.
   `.editorconfig` if formatting flags such as `-i` or `-ci` are passed, so don't pass them.
 
 Wire all three into one check (for example a `make lint` target or an npm script) that CI and developers both
-run.
+run. The editor, EditorConfig and pre-commit baseline come from `project-setup`.
 
 ## Configuration
 
@@ -174,17 +174,19 @@ The `enable` rules depend on the shellcheck version, so run `shellcheck --versio
   available, and is silently ignored.
 - Use `shellcheck --list-optional` to see which rules the installed version supports.
 
-`.editorconfig` shell settings (shfmt and editors read these; `binary_next_line` and `switch_case_indent`
-match the Google guide's pipeline and `case` layout). `switch_case_indent` and `space_redirects` are shfmt
-settings:
+The `project-setup` baseline's `[*]` section in `.editorconfig` sets the charset, line endings and final
+newline. The snippet below sets the 110-column `max_line_length` for shell files, which matches the one width
+`project-setup` uses. Add the shell settings below that section (shfmt and editors read these;
+`binary_next_line` and `switch_case_indent` match the Google guide's pipeline and `case` layout).
+`switch_case_indent` and `space_redirects` are shfmt settings:
 
 ```
 [*.sh]
 indent_style = space
 indent_size = 2
+max_line_length = 110
 binary_next_line = true
 switch_case_indent = true
-max_line_length = 110
 ```
 
 Keep the bash-commons code itself out of the lint scope when vendored, or exclude `vendor/` explicitly, so

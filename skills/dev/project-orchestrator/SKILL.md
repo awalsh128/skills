@@ -33,8 +33,7 @@ Where the neighbouring skills begin, one line each:
   so you do not dispatch over live work.
 - Give each feature one worker, one Pane and one branch. A separate chat per feature keeps each request cheap,
   because a long shared chat is re-read on every turn.
-- Run features that touch disjoint files in parallel. Features that share a file run in sequence, the second
-  starting from the first's result.
+- Decide which features run in parallel and which in sequence as `lean-delivery`'s "Schedule by files" says.
 
 ## 2. Brief
 

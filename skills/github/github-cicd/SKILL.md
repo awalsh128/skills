@@ -17,9 +17,8 @@ https://github.com/awalsh128/winston-host-adapters (branch `staging` is the late
 `gh api repos/awalsh128/winston-host-adapters/contents/<path>?ref=staging`. The templates in
 `references/workflows.md` are distilled from it; when the exemplar has moved on, the exemplar wins.
 
-When the repo uses or should use the powerpack's `common`, `release-flow` or `npm-publish` sets, also use the
-`dev-powerpack-exemplars` skill for those files. Where it differs from this skill, follow this skill and list
-the difference in the summary.
+If the `dev-powerpack-exemplars` skill is available, use it alongside this one; where the two differ, follow
+this skill and list the difference in the summary.
 
 ## Precedence
 

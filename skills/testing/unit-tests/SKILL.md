@@ -14,7 +14,8 @@ supplies the framework, file layout and commands.
 
 This skill covers what a good unit test looks like, not the workflow. When the user wants to work test-first
 (red-green-refactor), use `/mattpocock-skills:tdd` alongside it and apply these rules to each test it has you
-write. For a failing test or bug whose cause is unknown, use `/mattpocock-skills:diagnosing-bugs` first.
+write. For a failing test or bug whose cause is unknown, use `/mattpocock-skills:diagnosing-bugs` first. If
+either skill is unavailable, continue with these rules.
 
 ## Precedence
 

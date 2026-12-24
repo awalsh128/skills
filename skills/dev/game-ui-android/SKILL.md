@@ -18,6 +18,10 @@ added.
 A player scans a phone screen in a second: icons, numbers, bars and buttons. Every extra sentence on a main
 screen is friction. Explanations live in one-time tip dialogs and in detail cards, not in rows.
 
+Builds and phone checks follow [android-dev-slim](../../testing/android-dev-slim/SKILL.md), and the Kotlin
+follows [code-design](../../lang/code-design/SKILL.md). Use both alongside this one whenever you change a
+screen.
+
 ## Modes
 
 - **Build or change:** apply every rule to the UI you add or touch.
