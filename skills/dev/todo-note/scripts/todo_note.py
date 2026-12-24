@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Keep simple TODO notes in secret GitHub gists, with one index gist that links them all.
+"""Keep simple TODO notes in one secret GitHub gist, with a header per repo and one per note under it.
 
-Needs git and a gh signed in with the gist scope. A note is found by its gist description, so it can be
-reached from any machine or worktree. Content is written with `git push`, which GitHub rejects when someone
-else wrote first. The gist REST API has no such check and would silently overwrite them.
+Needs git and a gh signed in with the gist scope. The gist is found by its description, so it can be reached
+from any machine or worktree. Content is written with `git push`, which GitHub rejects when someone else wrote
+first. The gist REST API has no such check and would silently overwrite them.
 """
 
 import argparse
@@ -18,23 +18,30 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Iterator, Sequence
+import unicodedata
+import urllib.parse
+from collections import Counter
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
+from copy import deepcopy
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
+from typing import Any
 
-NOTE_PREFIX = "todo-note: "
-INDEX_DESCRIPTION = "todo-note index"
-RETIRED_PREFIX = "todo-note merged: "
-NOTE_FILE = "todo.md"
-INDEX_FILE = "todo-index.md"
-ARCHIVED_LINE = "**Archived:** the whole note is done."
+# The per-note gists of older versions start with "todo-note", so neither description may.
+DESCRIPTION = "TODO notes for all repos"
+RETIRED_DESCRIPTION = "TODO notes merged into another gist"
+TODO_FILE = "todo.md"
+TITLE = "TODO notes"
+NO_REPO = "General"
 MOVED_PREFIX = "Moved to http"
-UNREADABLE = "unreadable"
-MAX_ATTEMPTS = 8
-MAX_DELAY_SECONDS = 2.0
+ARCHIVE_DAYS = 7  # an archived note is removed once its archive date is this many days old
+# Every agent writes to the one gist. One writer wins each round, so this must outlast a crowd, yet end before
+# the two minutes after which an agent's shell gives up on a command.
+MAX_ATTEMPTS = 16
+MAX_DELAY_SECONDS = 5.0
 COMMAND_TIMEOUT_SECONDS = 60
 CREATED_CACHE_SECONDS = 60 * 60  # far longer than GitHub's gist list lags behind
 
@@ -42,9 +49,32 @@ GIST_ID_PATTERN = re.compile(r"[0-9a-f]+")
 AGENT_PATTERN = re.compile(r"\w[\w.-]*")
 UNNAMED_AGENT = "someone"
 
-ITEM_PATTERN = re.compile(r"^(\s*[-*+] )\[([ xX])\] (.+)$")
-INDEX_ROW_PATTERN = re.compile(r"^- \[.*\]\(\S+/([0-9a-f]+)\): (archived|\d+ open)$")
-MARKDOWN_SPECIAL = re.compile(r"([\\\[\]*_`<>])")
+# A checkbox without text is no item: GitHub shows it as plain text too.
+ITEM_PATTERN = re.compile(r"^(\s*[-*+] )\[([ xX])\] (\s*\S.*)$")
+# Any list entry, with or without a checkbox: its indentation and its marker.
+LIST_PATTERN = re.compile(r"^(\s*)([-*+]|\d{1,9}[.)])\s+\S")
+HEADING_PATTERN = re.compile(r"^ {0,3}(#{1,6})[ \t]+(\S.*?)(?:[ \t]+#+)?[ \t]*$")
+# The remark in both is what a person wrote behind the generated text.
+UPDATED_PATTERN = re.compile(
+    r"^(?P<updated>Updated \d{4}-\d\d-\d\d \d\d:\d\d \S+ by \w[\w.-]*)(?P<remark>.*)$"
+)
+# The archive date may be mistyped, but it is one word that starts with a digit. Other text is a person's.
+STATUS_PATTERN = re.compile(
+    r"^\*\*(?:archived(?: (?P<archived_on>\d[^\s*]*))?|\d+ open)\*\*"
+    rf"(?: · {UPDATED_PATTERN.pattern.strip('^$')})?\s*$"
+)
+MARKDOWN_SPECIAL = re.compile(r"([\\\[\]*_`<>#&~$])")
+MARKDOWN_ESCAPED = re.compile(r"\\([\\\[\]*_`<>#&~$])")
+# A code span, a run of backticks that opens none, an escaped character, or the start of an HTML tag or
+# comment. Only the last one is "<" alone. A link such as <https://example.test> is not HTML.
+HTML_START = re.compile(r"(`+)(?!`).*?(?<!`)\1(?!`)|`+|\\.|<(?=[A-Za-z/!?])(?![A-Za-z][\w+.-]*:)")
+# What stands before the marker (spaces, or the bullet of a list) and the marker.
+FENCE_PATTERN = re.compile(r"^(\s*(?:(?:[-*+]|\d+[.)])\s+)?)(`{3,}(?!.*`)|~{3,})")
+
+# Archived notes stand between these lines. They differ from the plain tags a person may write in a note.
+DONE_START_PATTERN = re.compile(r"^<details><summary>Done \(\d+\)</summary>\s*$")
+DONE_END = "</details><!-- Done -->"
+DONE_END_PATTERN = re.compile(rf"^{re.escape(DONE_END)}\s*$")
 
 # The user's git config is for their repos. Here it could rename the remote, rewrite its URL or sign commits.
 GIT_ENVIRONMENT = {
@@ -60,24 +90,33 @@ GIT_SETTINGS = (
     *("-c", f"core.attributesFile={os.devnull}"),
 )
 
-EPILOG = """\
-A note name is matched ignoring case. <item> is an item number from `show`, or text: the whole item, or a part
+EPILOG = f"""\
+All notes are in one secret gist: a header per repo, and under it a header per note with its checklist.
+Archived notes are collapsed under "Done" in their repo, with the UTC date on which they were archived.
+Archived notes are removed after {ARCHIVE_DAYS} days, by the next command that writes. `add` and `undo` reopen
+a note, which keeps it.
+
+The repo is the current git repo's name, or "General" outside one; --repo names another. `add` uses only that
+repo. The other commands also find a note that exists in just one other repo, unless --repo is given.
+
+Names are matched ignoring case. <item> is an item number from `show`, or text: the whole item, or a part
 that only one item contains. A whole number always means an item number. Text is safer than a number, because
 numbers shift when another agent removes an item. Put `--` before text that starts with a dash.
+
+`migrate` copies the notes of older versions, which had a gist each, into the one gist. The repo is the word
+before the first ": " of the name, or "General". It can be run again: what was changed in the one gist stays.
+It deletes old gists only with --delete-old. Start with --dry-run.
 
 examples:
   todo_note.py add "Release 2" "Write the changelog" "Tag the build"
   todo_note.py show "Release 2"
   todo_note.py done "Release 2" changelog
+  todo_note.py done --repo website "Release 2" changelog
 """
 
 
 class NoteError(Exception):
     """A problem to show the user; the message is complete."""
-
-
-class UnreadableError(NoteError):
-    """The gist exists, but its file is missing, so only this note is affected."""
 
 
 class StaleError(Exception):
@@ -101,21 +140,24 @@ class Gist:
     git_url: str
     created_at: str
 
-    @property
-    def note_name(self) -> str | None:
-        if not self.description.startswith(NOTE_PREFIX):
-            return None
-        return self.description.removeprefix(NOTE_PREFIX)
-
 
 @dataclass
 class Item:
-    text: str
+    text: str  # Markdown, as it stands in the gist
     is_done: bool = False
     bullet: str = "- "
 
+    @property
+    def plain(self) -> str:
+        return unescape_html(self.text)
+
     def __str__(self) -> str:
         return f"{self.bullet}[{'x' if self.is_done else ' '}] {self.text}"
+
+
+# A line that is no item was written by a person, and stays in place as a string. A fenced code block is one
+# string with several lines, so nothing in it is taken for an item or a header.
+Line = Item | str
 
 
 @dataclass
@@ -123,8 +165,8 @@ class Note:
     title: str
     updated: str = ""
     is_archived: bool = False
-    # Lines a person wrote by hand stay in place as strings.
-    body: list[Item | str] = field(default_factory=list)
+    archived_on: str = ""  # as it stands in the gist, so a date that a person mistyped is kept
+    body: list[Line] = field(default_factory=list)
 
     @property
     def items(self) -> list[Item]:
@@ -136,27 +178,168 @@ class Note:
 
     @property
     def status(self) -> str:
-        return "archived" if self.is_archived else f"{self.open_count} open"
+        return f"archived {self.archived_on}".rstrip() if self.is_archived else f"{self.open_count} open"
+
+    @property
+    def archive_date(self) -> date | None:
+        """The date the note was archived, or None if it is missing or unreadable."""
+        try:
+            return date.fromisoformat(self.archived_on)
+        except ValueError:
+            return None
+
+    def archive(self, day: date) -> None:
+        """Archive the note as of this day. A note that has an archive date keeps it."""
+        self.is_archived = True
+        if self.archive_date is None:
+            self.archived_on = day.isoformat()
+
+    def reopen(self) -> None:
+        self.is_archived = False
+        self.archived_on = ""
+
+    def is_expired(self, today: date) -> bool:
+        """Whether the note was archived long enough ago to remove it. It never is without a readable date."""
+        archived = self.archive_date
+        return self.is_archived and archived is not None and (today - archived).days >= ARCHIVE_DAYS
 
     def render(self) -> str:
-        archived = [ARCHIVED_LINE, ""] if self.is_archived else []
-        lines = [f"# {self.title}", "", self.updated, "", *archived, *map(str, self.body)]
-        return "\n".join(lines).rstrip() + "\n"
+        # The count is not in the header, because it would change the header's anchor.
+        status = " · ".join(filter(None, [f"**{self.status}**", self.updated]))
+        return join_blocks([f"### {escape(self.title)}", status, join_lines(self.body)])
+
+
+@dataclass
+class Section:
+    """The notes of one repo."""
+
+    repo: str
+    intro: list[Line] = field(default_factory=list)  # hand-written lines that belong to no note
+    notes: list[Note] = field(default_factory=list)
+
+    def find(self, name: str) -> Note | None:
+        return next((note for note in self.notes if is_same_name(note.title, name)), None)
+
+    def render(self) -> str:
+        notes = sorted(self.notes, key=lambda note: name_order(note.title))
+        open_notes = [note.render() for note in notes if not note.is_archived]
+        done = render_done([note for note in notes if note.is_archived])
+        return join_blocks([f"## {escape(self.repo)}", join_lines(self.intro), *open_notes, done])
+
+
+@dataclass
+class Document:
+    """The whole content of the gist."""
+
+    title: str = TITLE
+    updated: str = ""
+    intro: list[Line] = field(default_factory=list)  # hand-written lines above the first repo
+    sections: list[Section] = field(default_factory=list)
+
+    def find(self, repo: str) -> Section | None:
+        return next((section for section in self.sections if is_same_name(section.repo, repo)), None)
+
+    def ensure_section(self, repo: str) -> Section:
+        section = self.find(repo)
+        if section is None:
+            section = Section(repo)
+            self.sections.append(section)
+        return section
+
+    @property
+    def places(self) -> list["Place"]:
+        """Every note, in the order in which they are rendered."""
+        places = [Place(section.repo, note) for section in self.sections for note in section.notes]
+        return sorted(
+            places, key=lambda place: (name_order(place.repo), place.note.is_archived, name_order(place.name))
+        )
+
+    def render(self) -> str:
+        sections = sorted(self.sections, key=lambda section: name_order(section.repo))
+        blocks = [f"# {self.title}", self.updated, join_lines(self.intro)]
+        return join_blocks([*blocks, *(section.render() for section in sections)]) + "\n"
+
+
+@dataclass(frozen=True)
+class Place:
+    """A note and the repo it is under."""
+
+    repo: str
+    note: Note
+
+    @property
+    def name(self) -> str:
+        return self.note.title
+
+    def __str__(self) -> str:
+        return f"{self.repo} / {self.name}"
+
+
+@dataclass(frozen=True)
+class Heading:
+    level: int
+    text: str
+
+
+def render_done(notes: list[Note]) -> str:
+    """The archived notes of one repo. All that happens to archived notes is decided here."""
+    if not notes:
+        return ""
+    start = f"<details><summary>Done ({len(notes)})</summary>"
+    return join_blocks([start, *(note.render() for note in notes), DONE_END])
+
+
+def join_blocks(blocks: Sequence[str]) -> str:
+    return "\n\n".join(block for block in blocks if block)
+
+
+def join_lines(lines: list[Line]) -> str:
+    return "\n".join(map(str, trimmed(lines)))
+
+
+def is_same_name(name: str, other: str) -> bool:
+    return name.casefold() == other.casefold()
+
+
+def name_order(name: str) -> tuple[str, str]:
+    return name.casefold(), name
+
+
+def escape(name: str) -> str:
+    return MARKDOWN_SPECIAL.sub(r"\\\1", name)
+
+
+def escape_html(text: str) -> str:
+    """Item text that cannot open or close an HTML element. Its other Markdown keeps working."""
+    return HTML_START.sub(lambda match: r"\<" if match[0] == "<" else match[0], text)
+
+
+def unescape_html(text: str) -> str:
+    """The form in which item texts are compared, so both the typed and the written form match."""
+    return text.replace(r"\<", "<")
 
 
 # Changes a note in place and returns what to tell the user. It may run again on newer content.
 Change = Callable[[Note], str]
 
 
+# The key of an item, after those of the headings and list entries it is under.
+ItemPath = tuple[tuple[bool, str], ...]
+
+
 @dataclass(frozen=True)
 class Target:
-    """An item by its text, so a replay cannot hit another item after the numbers shift."""
+    """An item by its text and place, so a replay cannot hit another item after the numbers shift."""
 
-    text: str
-    occurrence: int  # among items with the same text, which only hand edits create
+    path: ItemPath
+    occurrence: int  # among items with the same path, which only hand edits create
+
+    @property
+    def text(self) -> str:
+        return self.path[-1][1]
 
     def find(self, note: Note) -> Item | None:
-        same = [item for item in note.items if item.text == self.text]
+        same = [item for item, path in item_paths(parse_blocks(note.body)) if path == self.path]
         return same[self.occurrence] if self.occurrence < len(same) else None
 
 
@@ -187,14 +370,16 @@ class Checkout:
         return remote.split()[:1] == [local.strip()]
 
 
-def run(command: list[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+def run(
+    command: list[str], stdin: str | None = None, environment: Mapping[str, str] = GIT_ENVIRONMENT
+) -> subprocess.CompletedProcess[str]:
     # Inherited GIT_ variables can hold config too, or point at the repo of a hook that runs this.
     inherited = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     try:
         return subprocess.run(
             command,
             input=stdin,
-            env=inherited | GIT_ENVIRONMENT,
+            env=inherited | environment,
             capture_output=True,
             encoding="utf-8",
             timeout=COMMAND_TIMEOUT_SECONDS,
@@ -298,23 +483,35 @@ def recently_created_ids() -> list[str]:
         return []
 
 
-def load_gists(*known: Gist) -> list[Gist]:
-    """All the user's gists, with the known and recently created ones that GitHub's list may still leave out.
+def list_gists(*known: Gist) -> list[Gist]:
+    """All gists, with the known and recently created ones that GitHub's list may still leave out.
 
-    A failure raises, so it is never mistaken for a missing note.
+    A failure raises, so it is never mistaken for a missing gist.
     """
     pages = gh_api("gists?per_page=100", "--paginate", "--slurp")
     listed = [parse_gist(data) for page in pages for data in page]
     gists = {gist.id: gist for gist in [*known, *listed]}
     unlisted = [fetch_gist(gist_id) for gist_id in recently_created_ids() if gist_id not in gists]
-    return [gist for gist in [*gists.values(), *unlisted] if gist and is_own(gist)]
+    return [gist for gist in [*gists.values(), *unlisted] if gist]
 
 
-def create_gist(description: str, file_name: str, text: str) -> Gist:
-    body = {"description": description, "public": False, "files": {file_name: {"content": text}}}
+def load_gists(*known: Gist) -> list[Gist]:
+    """The gist that holds all notes, followed by any duplicates of it that are not merged yet."""
+    gists = list_gists(*known)
+    return oldest_first([gist for gist in gists if gist.description == DESCRIPTION and is_own(gist)])
+
+
+def create_gist() -> Gist:
+    text = Document(updated=updated_line()).render()
+    body = {"description": DESCRIPTION, "public": False, "files": {TODO_FILE: {"content": text}}}
     gist = parse_gist(gh_api("gists", "--method", "POST", body=body))
     remember_created(gist)
     return gist
+
+
+def load_or_create_gists() -> list[Gist]:
+    # Listing again shows whether another agent created the gist at the same time.
+    return load_gists() or load_gists(create_gist())
 
 
 @contextmanager
@@ -322,9 +519,9 @@ def checkout(gist: Gist) -> Iterator[Checkout]:
     with tempfile.TemporaryDirectory(prefix="todo-note-") as directory:
         root = Path(directory)
         git(root, "clone", "--quiet", "--depth", "1", gist.git_url, ".")
-        file = root / (INDEX_FILE if gist.description == INDEX_DESCRIPTION else NOTE_FILE)
+        file = root / TODO_FILE
         if not file.is_file():
-            raise UnreadableError(f"{gist.url} has no file {file.name}")
+            raise NoteError(f"{gist.url} has no file {file.name}")
         text = file.read_text(encoding="utf-8", errors="replace")
         if text.startswith(MOVED_PREFIX):
             raise MovedError(gist)
@@ -339,10 +536,16 @@ def agent_name() -> str:
     return user if AGENT_PATTERN.fullmatch(user) else UNNAMED_AGENT
 
 
+def utc_now() -> datetime:
+    """The only clock for what is written to the gist."""
+    return datetime.now(timezone.utc)
+
+
 def updated_line() -> str:
     """When and by whom, and nothing else: anyone with the link reads it, so no directory or path."""
-    moment = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z")
-    return f"Updated {moment} by {agent_name()}"
+    moment = utc_now().astimezone()
+    zone = moment.strftime("%Z").replace(" ", "_")  # Windows has names of several words
+    return f"Updated {moment.strftime('%Y-%m-%d %H:%M')} {zone} by {agent_name()}"
 
 
 def parse_line(line: str) -> Item | str:
@@ -353,42 +556,229 @@ def parse_line(line: str) -> Item | str:
     return Item(text.strip(), mark != " ", bullet)
 
 
-def parse_note(text: str, name: str) -> Note:
-    note = Note(title=name)
+def parse_heading(line: str) -> Heading | None:
+    match = HEADING_PATTERN.match(line)
+    if not match:
+        return None
+    marks, text = match.groups()
+    return Heading(len(marks), " ".join(MARKDOWN_ESCAPED.sub(r"\1", text).split()))
+
+
+def is_done_edge(line: str) -> bool:
+    """Whether the line starts or ends the Done list of a repo."""
+    return bool(DONE_START_PATTERN.match(line) or DONE_END_PATTERN.match(line))
+
+
+def is_note_or_repo(heading: Heading | None) -> bool:
+    return heading is not None and heading.level in (2, 3)
+
+
+def is_structure(line: str) -> bool:
+    """Whether the line is an item or ends the note it stands in."""
+    return is_done_edge(line) or bool(ITEM_PATTERN.match(line)) or is_note_or_repo(parse_heading(line))
+
+
+def is_generated_edge(lines: list[str], index: int) -> bool:
+    """Whether the script wrote this line around a note: an edge of a Done list, or a header with a status."""
+    line = lines[index]
+    if is_done_edge(line):
+        return True
+    heading = parse_heading(line)
+    if heading is None or heading.level != 3:
+        return False
+    following = next((other for other in lines[index + 1 :] if other.strip()), "")
+    return bool(STATUS_PATTERN.match(following))
+
+
+def is_fence_end(line: str, marker: str) -> bool:
+    return line.strip().startswith(marker) and not line.strip().strip(marker[0])
+
+
+def fence_length(lines: list[str], start: int, marker: str) -> int | None:
+    """How many lines the code block has, or None when nothing closes it before the next note."""
+    for index in range(start + 1, len(lines)):
+        if is_fence_end(lines[index], marker):
+            return index + 1 - start
+        if is_generated_edge(lines, index):
+            return None
+    return None
+
+
+def split_remark(line: str, is_intro: bool) -> list[str]:
+    """The line, and as a second one what a person wrote behind it if it is generated, since it is replaced.
+
+    The "Updated" line of the gist is generated only above the first repo.
+    """
+    match = STATUS_PATTERN.match(line) or (UPDATED_PATTERN.match(line) if is_intro else None)
+    remark = (match and match["remark"] or "").lstrip(" ,;.·").rstrip()
+    return [line[: match.start("remark")], remark] if remark else [line]
+
+
+def split_entries(text: str) -> Iterator[str]:
+    """The lines of the text, with each fenced code block as one entry and each remark as its own.
+
+    A block that is never closed ends before the next item or header and gets its closing line, because GitHub
+    would show all that follows as code.
+    """
     lines = text.splitlines()
-    if lines and lines[0].startswith("# "):
-        note.title = lines.pop(0).removeprefix("# ").strip()
-    while lines:
-        line = lines[0].strip()
-        if line.startswith("Updated ") and not note.updated:
-            note.updated = line
-        elif line == ARCHIVED_LINE:
-            note.is_archived = True
-        elif line:
-            break
-        lines.pop(0)
-    note.body = [parse_line(line) for line in lines]
-    return note
+    index = 0
+    is_intro = True
+    while index < len(lines):
+        # The remark is read in the next round, because it can be a header or open a code block itself.
+        lines[index : index + 1] = split_remark(lines[index], is_intro)
+        is_intro = is_intro and not is_note_or_repo(parse_heading(lines[index]))
+        fence = FENCE_PATTERN.match(lines[index])
+        if not fence:
+            yield lines[index]
+            index += 1
+            continue
+        before, marker = fence.groups()
+        length = fence_length(lines, index, marker)
+        closing = []
+        if length is None:
+            rest = itertools.takewhile(lambda line: not is_structure(line), lines[index + 1 :])
+            length = len(trimmed([lines[index], *rest]))
+            closing = [" " * len(before) + marker]
+        yield "\n".join([*lines[index : index + length], *closing])
+        index += length
 
 
-def read_note(gist: Gist) -> Note:
-    with checkout(gist) as copy:
-        return parse_note(copy.text, gist.note_name or "")
+def trimmed(lines: list[Line]) -> list[Line]:
+    """The lines without the blank ones at the start and end."""
+    filled = [index for index, line in enumerate(lines) if str(line).strip()]
+    return lines[filled[0] : filled[-1] + 1] if filled else []
 
 
-def try_edit(gist: Gist, change: Change) -> tuple[Note, str] | None:
+def take_generated(lines: list[Line], pattern: re.Pattern[str]) -> tuple[list[re.Match[str]], list[Line]]:
+    """The matches of the lines that match, and the other lines.
+
+    A person may have typed above a generated line, so it can stand anywhere. One left behind would go stale.
+    """
+    matches = [pattern.match(line) if isinstance(line, str) else None for line in lines]
+    others = [line for line, match in zip(lines, matches, strict=True) if not match]
+    return [match for match in matches if match], trimmed(others)
+
+
+def first_group(matches: list[re.Match[str]], name: str) -> str:
+    """The first text that the named group has in any of the matches."""
+    return next((match[name] for match in matches if match[name]), "")
+
+
+def finish_note(note: Note) -> None:
+    """Take the status lines out of the body. The count is always worked out again."""
+    matches, note.body = take_generated(note.body, STATUS_PATTERN)
+    note.updated = first_group(matches, "updated")
+    # A person may have moved the note out of the Done list, which reopens it.
+    note.archived_on = first_group(matches, "archived_on") if note.is_archived else ""
+
+
+def finish_section(section: Section) -> None:
+    """Read each note's status line, and merge notes that a person gave the same name."""
+    section.intro = trimmed(section.intro)
+    parsed, section.notes = section.notes, []
+    for note in parsed:
+        finish_note(note)
+        place_note(section, note)
+
+
+def finish_document(document: Document) -> None:
+    """Take the title and the "Updated" line out of the lines above the first repo."""
+    matches, intro = take_generated(document.intro, UPDATED_PATTERN)
+    document.updated = first_group(matches, "updated")
+    title_at = next((index for index, line in enumerate(intro) if str(line).startswith("# ")), None)
+    # Below other text, only the title that the script writes is surely the title.
+    if title_at is not None and (title_at == 0 or str(intro[title_at]).strip() == f"# {TITLE}"):
+        document.title = str(intro.pop(title_at)).removeprefix("# ").strip()
+    document.intro = trimmed(intro)
+    for section in document.sections:
+        finish_section(section)
+
+
+def parse_document(text: str) -> Document:
+    """Read the gist, including what a person changed by hand. Every line ends up somewhere."""
+    document = Document()
+    section = None
+    is_done = False
+    lines = document.intro  # where the current line belongs
+    for line in split_entries(text):
+        heading = parse_heading(line)
+        if is_done_edge(line):
+            is_done = bool(DONE_START_PATTERN.match(line))
+            lines = section.intro if section else document.intro
+        elif heading and heading.level == 2:
+            section = document.ensure_section(heading.text)
+            is_done = False
+            lines = section.intro
+        elif heading and heading.level == 3:
+            section = section or document.ensure_section(NO_REPO)
+            note = Note(heading.text, is_archived=is_done)
+            section.notes.append(note)
+            lines = note.body
+        else:
+            lines.append(parse_line(line))
+    finish_document(document)
+    return document
+
+
+def slug(text: str) -> str:
+    """The anchor that GitHub gives a heading, before it numbers repeated ones."""
+    kept = [char for char in text.lower() if char in "- " or is_word_character(char)]
+    return "".join(kept).replace(" ", "-")
+
+
+def is_word_character(char: str) -> bool:
+    category = unicodedata.category(char)
+    return category[0] in "LM" or category in ("Nd", "Pc")
+
+
+def anchored_headings(text: str) -> Iterator[tuple[Heading, str]]:
+    """Each heading with its anchor. GitHub adds -1, -2 and so on to an anchor that is taken."""
+    repeats: dict[str, int] = {}
+    for heading in filter(None, map(parse_heading, split_entries(text))):
+        base = anchor = slug(heading.text)
+        while anchor in repeats:
+            repeats[base] += 1
+            anchor = f"{base}-{repeats[base]}"
+        repeats[anchor] = 0
+        yield heading, anchor
+
+
+def note_urls(gist: Gist, document: Document) -> list[str]:
+    """A link to the header of each note, in the order of `document.places`."""
+    headings = anchored_headings(document.render())
+    # Only notes have third-level headers, because the parser starts a note at each one.
+    anchors = [anchor for heading, anchor in headings if heading.level == 3]
+    return [f"{gist.url}#{urllib.parse.quote(anchor)}" for anchor in anchors]
+
+
+def note_url(gist: Gist, document: Document, place: Place) -> str:
+    urls = zip(document.places, note_urls(gist, document), strict=True)
+    return next(url for other, url in urls if other.note is place.note)
+
+
+@dataclass(frozen=True)
+class Edited:
+    gist: Gist
+    document: Document
+    result: Any  # what the document change returned
+
+
+# Changes the document in place. It may run again on newer content.
+DocumentChange = Callable[[Document], Any]
+
+
+def try_edit(gist: Gist, change: DocumentChange) -> Edited | None:
     """Apply the change to the newest content, or return None when someone else wrote first."""
     with checkout(gist) as copy:
-        note = parse_note(copy.text, gist.note_name or "")
-        before = note.render()
-        message = change(note)
-        if note.render() == before:
-            return note, message
-        note.updated = updated_line()
-        return (note, message) if copy.push(note.render()) else None
+        document = parse_document(copy.text)
+        edited = Edited(gist, document, change(document))
+        if document.render() == copy.text:
+            return edited
+        document.updated = updated_line()
+        return edited if copy.push(document.render()) else None
 
 
-def edit_note(gist: Gist, change: Change) -> tuple[Note, str]:
+def edit_gist(gist: Gist, change: DocumentChange) -> Edited:
     for _ in attempts():
         edited = try_edit(gist, change)
         if edited:
@@ -396,12 +786,26 @@ def edit_note(gist: Gist, change: Change) -> tuple[Note, str]:
     raise NoteError(f"{gist.url} kept changing, gave up after {MAX_ATTEMPTS} attempts; nothing was written")
 
 
+def end_of_items(lines: list[Line]) -> int:
+    """The index after the last item and the indented lines that belong to it."""
+    positions = [index for index, line in enumerate(lines) if isinstance(line, Item)]
+    if not positions:
+        return len(lines)
+    end = positions[-1] + 1
+    for index in range(end, len(lines)):
+        line = str(lines[index])
+        if line.strip() and not line[0].isspace():
+            break
+        if line.strip():
+            end = index + 1
+    return end
+
+
 def add_item(note: Note, item: Item) -> None:
     """Add after the last item, or reopen the item that already has this text."""
-    same = [known for known in note.items if known.text == item.text]
+    same = [known for known in note.items if known.plain == item.plain]
     if not same:
-        positions = [index for index, entry in enumerate(note.body) if isinstance(entry, Item)]
-        note.body.insert(positions[-1] + 1 if positions else len(note.body), item)
+        note.body.insert(end_of_items(note.body), item)
     elif not item.is_done and all(known.is_done for known in same):
         same[0].is_done = False
 
@@ -409,31 +813,248 @@ def add_item(note: Note, item: Item) -> None:
 def add_change(texts: Sequence[str]) -> Change:
     def change(note: Note) -> str:
         for text in texts:
-            add_item(note, Item(text))
-        note.is_archived = False
+            add_item(note, Item(escape_html(text)))
+        note.reopen()
         return "added " + ", ".join(texts)
 
     return change
 
 
-def merge_change(other: Note) -> Change:
-    """Bring in each line the note lacks, in order. An item that is open in either note stays open."""
+LIST_LEVEL = 7  # below every heading
 
-    def change(note: Note) -> str:
-        known_items = {item.text for item in note.items}
-        missing = []
-        for entry in other.body:
-            if isinstance(entry, Item) and entry.text in known_items:
-                add_item(note, entry)
-            elif isinstance(entry, Item) or not entry.strip() or entry not in note.body:
-                missing.append(entry)
-        # Blank lines alone are not worth a write, and would pile up when the merge is retried.
-        if any(str(entry).strip() for entry in missing):
-            note.body += missing
-        note.is_archived = note.is_archived and other.is_archived
-        return "merged"
 
-    return change
+@dataclass(eq=False)
+class Block:
+    """A heading or list entry, the text below it, and the blocks that are part of it.
+
+    The outermost block has no head.
+    """
+
+    head: Line | None = None
+    tail: list[Line] = field(default_factory=list)
+    children: list["Block"] = field(default_factory=list)
+
+    @property
+    def key(self) -> tuple[bool, str]:
+        is_item = isinstance(self.head, Item)
+        return is_item, self.head.plain if is_item else (self.head or "").strip()
+
+    @property
+    def lines(self) -> list[Line]:
+        own = self.tail if self.head is None else [self.head, *self.tail]
+        return [*own, *(line for child in self.children for line in child.lines)]
+
+    @property
+    def aligned_tail(self) -> list[Line]:
+        """The text as if the block was not indented, to compare it with a block indented otherwise."""
+        return [shift_text(line, -self.indent) for line in self.tail]
+
+    @functools.cached_property
+    def level(self) -> int:
+        """The level of the heading, 0 for the outermost block, or LIST_LEVEL."""
+        if self.head is None:
+            return 0
+        heading = parse_heading(str(self.head))
+        return heading.level if heading else LIST_LEVEL
+
+    @property
+    def indent(self) -> int:
+        return indent_width(str(self.head)) if self.level == LIST_LEVEL else 0
+
+    @property
+    def text_indent(self) -> int:
+        """How far a list entry must be indented to be part of this one."""
+        return self.indent + len(LIST_PATTERN.match(str(self.head)).group(2)) + 1
+
+    def can_hold(self, other: "Block") -> bool:
+        """Whether the other block is part of this one when it comes after it."""
+        if self.level == other.level == LIST_LEVEL:
+            return other.indent >= self.text_indent
+        return self.level < other.level
+
+    @property
+    def part_counts(self) -> Counter[tuple[bool, str]]:
+        return Counter(child.key for child in self.children)
+
+    def is_reopened_by(self, other: "Block") -> bool:
+        return isinstance(self.head, Item) and self.head.is_done and not other.head.is_done
+
+    def shift(self, columns: int) -> None:
+        """Indent the block and all its parts by more columns, or fewer if negative."""
+        if isinstance(self.head, Item):
+            self.head.bullet = shift_text(self.head.bullet, columns)
+        else:
+            self.head = shift_text(self.head, columns)
+        self.tail = [shift_text(line, columns) for line in self.tail]
+        for child in self.children:
+            child.shift(columns)
+
+
+def indent_width(line: str) -> int:
+    expanded = line.expandtabs(4)
+    return len(expanded) - len(expanded.lstrip())
+
+
+def shift_text(text: str, columns: int) -> str:
+    if not columns:
+        return text
+    lines = [
+        " " * (indent_width(line) + columns) + line.lstrip() if line.strip() else line
+        for line in text.split("\n")
+    ]
+    return "\n".join(lines)
+
+
+def parse_blocks(lines: list[Line]) -> Block:
+    """The outermost block, with every heading and list entry under the one it is part of."""
+    path = [Block()]
+    for line in lines:
+        if not (isinstance(line, Item) or parse_heading(line) or LIST_PATTERN.match(line)):
+            path[-1].tail.append(line)
+            continue
+        block = Block(line)
+        while not path[-1].can_hold(block):
+            path.pop()
+        path[-1].children.append(block)
+        path.append(block)
+    return path[0]
+
+
+def item_paths(block: Block, parents: ItemPath = ()) -> Iterator[tuple[Item, ItemPath]]:
+    """Each item in the block with its path, in order."""
+    for child in block.children:
+        path = (*parents, child.key)
+        if isinstance(child.head, Item):
+            yield child.head, path
+        yield from item_paths(child, path)
+
+
+def contains(lines: list[Line], others: list[Line]) -> bool:
+    """Whether the other lines, apart from blank ones around them, stand together in these."""
+    wanted = trimmed(others)
+    return any(lines[start : start + len(wanted)] == wanted for start in range(len(lines) + 1))
+
+
+def merge_tail(tail: list[Line], other: list[Line]) -> list[Line]:
+    """Add the other lines as a whole, because one line alone may repeat without meaning the same."""
+    known, added = trimmed(tail), trimmed(other)
+    if not known:
+        return other
+    # When a merge is retried, the other text may have grown since; only its new end is missing then.
+    sizes = range(min(len(known), len(added)), 0, -1)
+    overlap = next((size for size in sizes if known[-size:] == added[:size]), 0)
+    separator = [] if overlap else [""]
+    return [*known, *separator, *added[overlap:], ""]
+
+
+def covers(block: Block, other: Block) -> bool:
+    """Whether the block has all that the other one says."""
+    return (
+        block.key == other.key
+        and not block.is_reopened_by(other)
+        and contains(block.aligned_tail, other.aligned_tail)
+        and other.part_counts <= block.part_counts
+        and all(any(covers(child, wanted) for child in block.children) for wanted in other.children)
+    )
+
+
+def match_blocks(blocks: list[Block], others: list[Block]) -> list[Block | None]:
+    """For each of the others the block to merge it into, or None if it is new.
+
+    Equal blocks in one place are matched one to one, closest first, so repeats are neither lost nor added.
+    """
+    found: dict[Block, Block] = {}
+    is_match_rules = (
+        lambda block, other: covers(block, other) and covers(other, block),
+        covers,
+        lambda block, other: block.key == other.key,
+    )
+    # The longest one chooses first, because a short one is covered by more blocks.
+    longest_first = sorted(others, key=lambda other: -len(list(filter(str.strip, map(str, other.lines)))))
+    for is_match, other in itertools.product(is_match_rules, longest_first):
+        if other in found:
+            continue
+        free = [block for block in blocks if block not in found.values() and is_match(block, other)]
+        block = max(free, key=lambda block: (block.part_counts & other.part_counts).total(), default=None)
+        if block:
+            found[other] = block
+    return [found.get(other) for other in others]
+
+
+def insert_block(parent: Block, block: Block) -> None:
+    """Add the block as the last of its kind, indented so that it is read back in this place."""
+    siblings = parent.children
+    index = next((index for index, other in enumerate(siblings) if other.level < block.level), len(siblings))
+    if block.level == LIST_LEVEL:
+        if index and siblings[index - 1].can_hold(block):
+            block.shift(siblings[index - 1].indent - block.indent)
+        elif not parent.can_hold(block):
+            block.shift(parent.text_indent - block.indent)
+    siblings.insert(index, block)
+
+
+def merge_block(block: Block, other: Block) -> None:
+    """Bring in what the block lacks. An open item stays open."""
+    if block.is_reopened_by(other):
+        block.head.is_done = False
+    if not contains(block.aligned_tail, other.aligned_tail):
+        added = [shift_text(line, block.indent - other.indent) for line in other.tail]
+        block.tail = merge_tail(block.tail, added)
+    matches = match_blocks(block.children, other.children)
+    for child, known in zip(other.children, matches, strict=True):
+        if known:
+            merge_block(known, child)
+        else:
+            insert_block(block, child)
+
+
+def merge_lines(lines: list[Line], others: list[Line]) -> list[Line]:
+    """Bring in what the lines lack, by its text and the headings and list entries it is under.
+
+    Merging the same lines again changes nothing.
+    """
+    merged = parse_blocks(lines)
+    merge_block(merged, parse_blocks(others))
+    return trimmed(merged.lines)
+
+
+def later_archived_on(note: Note, other: Note) -> str:
+    """The later archive date of two archived notes. One without a readable date counts as the later."""
+    undated = [each.archived_on for each in (note, other) if each.archive_date is None]
+    if undated:
+        return max(undated)
+    return max(note, other, key=lambda each: each.archive_date).archived_on
+
+
+def merge_note(note: Note, other: Note) -> None:
+    note.body = merge_lines(note.body, other.body)
+    if note.is_archived and other.is_archived:
+        note.archived_on = later_archived_on(note, other)
+    else:
+        note.reopen()
+    note.updated = note.updated or other.updated
+
+
+def place_note(section: Section, note: Note) -> None:
+    known = section.find(note.title)
+    if known:
+        merge_note(known, note)
+    else:
+        section.notes.append(note)
+
+
+def merge_document(document: Document, other: Document) -> None:
+    intro = other.intro
+    if document.title == TITLE:
+        document.title = other.title
+    elif other.title not in (TITLE, document.title):
+        intro = [f"# {other.title}", *intro]
+    document.intro = merge_lines(document.intro, intro)
+    for other_section in other.sections:
+        section = document.ensure_section(other_section.repo)
+        section.intro = merge_lines(section.intro, other_section.intro)
+        for note in other_section.notes:
+            place_note(section, note)
 
 
 def numbered_body(note: Note) -> str:
@@ -452,15 +1073,17 @@ def resolve_target(note: Note, query: str) -> Target:
             raise NoteError(f"there is no item {query}; the items are:\n{numbered_body(note)}")
         item = items[int(query) - 1]
     else:
-        wanted = query.casefold()
-        matches = [item for item in items if item.text.casefold() == wanted]
-        matches = matches or [item for item in items if wanted in item.text.casefold()]
+        wanted = unescape_html(query).casefold()
+        matches = [item for item in items if item.plain.casefold() == wanted]
+        matches = matches or [item for item in items if wanted in item.plain.casefold()]
         if len(matches) != 1:
             problem = "several items match" if matches else "no item matches"
             raise NoteError(f"{problem} {query!r}; the items are:\n{numbered_body(note)}")
         item = matches[0]
-    same = [other for other in items if other.text == item.text]
-    return Target(item.text, next(index for index, other in enumerate(same) if other is item))
+    paths = list(item_paths(parse_blocks(note.body)))
+    item_path = next(path for other, path in paths if other is item)
+    same = [other for other, path in paths if path == item_path]
+    return Target(item_path, next(index for index, other in enumerate(same) if other is item))
 
 
 def item_change(query: str, apply: Callable[[Note, Item], str]) -> Change:
@@ -480,23 +1103,92 @@ def item_change(query: str, apply: Callable[[Note, Item], str]) -> Change:
 
 def mark_done(_note: Note, item: Item) -> str:
     item.is_done = True
-    return f"done {item.text}"
+    return f"done {item.plain}"
 
 
 def mark_open(note: Note, item: Item) -> str:
     item.is_done = False
-    note.is_archived = False
-    return f"reopened {item.text}"
+    note.reopen()
+    return f"reopened {item.plain}"
+
+
+def end_of_parts(lines: list[Line], start: int) -> int:
+    """The index after the item at the start and the lines that are indented deeper than it."""
+    indent = indent_width(str(lines[start]))
+    end = start + 1
+    for index in range(end, len(lines)):
+        line = str(lines[index])
+        if not line.strip():
+            continue
+        if parse_heading(line) or indent_width(line) <= indent:
+            break
+        end = index + 1
+    return end
+
+
+def nested_items(parts: list[Line], indent: int) -> list[Line]:
+    """The items among the parts of an item, with their own text, moved out to the indentation of that item.
+
+    Left as they are, they would become part of the item above.
+    """
+    kept: list[Line] = []
+    outer = None  # the indentation of the outermost item that the current line can be part of
+    for part in parts:
+        part_indent = indent_width(str(part))
+        if str(part).strip() and (outer is None or part_indent <= outer):
+            outer = part_indent if isinstance(part, Item) else None
+        if outer is None:
+            continue
+        if isinstance(part, Item):
+            part.bullet = shift_text(part.bullet, indent - outer)
+            kept.append(part)
+        else:
+            kept.append(shift_text(part, indent - outer))
+    return kept
 
 
 def remove_item(note: Note, item: Item) -> str:
-    note.body = [entry for entry in note.body if entry is not item]
-    return f"removed {item.text}"
+    """Remove the item and the text below it, but not the items nested in it."""
+    start = next(index for index, entry in enumerate(note.body) if entry is item)
+    end = end_of_parts(note.body, start)
+    note.body[start:end] = nested_items(note.body[start + 1 : end], indent_width(str(item)))
+    return f"removed {item.plain}"
 
 
 def archive(note: Note) -> str:
-    note.is_archived = True
+    note.archive(utc_now().date())
     return "archived"
+
+
+def prune_section(section: Section, today: date) -> None:
+    """Remove the expired notes, and give an archived note without a date today's."""
+    section.notes = [note for note in section.notes if not note.is_expired(today)]
+    for note in section.notes:
+        if note.is_archived and not note.archived_on:
+            note.archive(today)
+
+
+def prune(document: Document, today: date) -> None:
+    """Prune every repo, and remove a repo that has nothing left after it."""
+    already_empty = [section.repo for section in document.sections if not section.notes]
+    for section in document.sections:
+        prune_section(section, today)
+    document.sections = [
+        section
+        for section in document.sections
+        if section.notes or section.intro or section.repo in already_empty
+    ]
+
+
+def then_prune(change: DocumentChange) -> DocumentChange:
+    """The change, followed by pruning, so a note that the change reopens is kept."""
+
+    def change_and_prune(document: Document) -> Any:
+        result = change(document)
+        prune(document, utc_now().date())
+        return result
+
+    return change_and_prune
 
 
 def oldest_first(gists: list[Gist]) -> list[Gist]:
@@ -504,18 +1196,17 @@ def oldest_first(gists: list[Gist]) -> list[Gist]:
     return sorted(gists, key=lambda gist: (gist.created_at, gist.id))
 
 
-def current_merge(copy: Checkout, name: str) -> Change:
+def current_merge(copy: Checkout) -> DocumentChange:
     """Merge the duplicate that was cloned, unless someone wrote to it since.
 
     The check runs after the winner was cloned. If another agent merged the duplicate and then changed the
     winner, this copy is old and would reopen or re-add what that change finished.
     """
-    merge = merge_change(parse_note(copy.text, name))
 
-    def change(note: Note) -> str:
+    def change(document: Document) -> None:
         if not copy.is_current():
             raise StaleError
-        return merge(note)
+        merge_document(document, parse_document(copy.text))
 
     return change
 
@@ -524,11 +1215,10 @@ def merge_and_point(loser: Gist, winner: Gist) -> bool:
     """Merge a duplicate into the winner and leave a pointer in it, or return False if it changed meanwhile.
 
     One clone spans the merge and the pointer, so the pointer is refused when an item arrives in between. A
-    writer that comes later is refused in turn, finds the pointer and looks the note up again.
+    writer that comes later is refused in turn, finds the pointer and looks the gist up again.
     """
     with checkout(loser) as copy:
-        if loser.note_name is not None:  # the index holds nothing that the notes do not
-            edit_note(winner, current_merge(copy, loser.note_name))
+        edit_gist(winner, current_merge(copy))
         return copy.push(f"{MOVED_PREFIX}{winner.url.removeprefix('http')}\n")
 
 
@@ -546,225 +1236,527 @@ def try_retire(loser: Gist, winner: Gist) -> bool:
 def retire(loser: Gist, winner: Gist) -> None:
     if not any(try_retire(loser, winner) for _ in attempts()):
         raise NoteError(f"{loser.url} kept changing, so it could not be merged into {winner.url}")
-    body = {"description": f"{RETIRED_PREFIX}{loser.note_name or 'index'}"}
     try:
-        gh_api(f"gists/{loser.id}", "--method", "PATCH", body=body)
+        gh_api(f"gists/{loser.id}", "--method", "PATCH", body={"description": RETIRED_DESCRIPTION})
     except NoteError as error:
         # Another agent is renaming it too, or deleted it. The next lookup tries again if needed.
         if "HTTP 409" not in str(error) and "HTTP 404" not in str(error):
             raise
 
 
-def settle(matches: list[Gist]) -> Gist:
+def settle(gists: list[Gist]) -> Gist:
     """The one gist to use, after merging any duplicates that were created at the same time."""
-    winner, *losers = oldest_first(matches)
+    if not gists:
+        raise NoteError("there is no note yet; `add` creates the first one")
+    winner, *losers = gists
     for loser in losers:
         retire(loser, winner)
     return winner
 
 
-def same_name(gists: list[Gist], name: str) -> list[Gist]:
-    return [gist for gist in gists if (gist.note_name or "").casefold() == name.casefold()]
+def edit(change: DocumentChange, creates: bool = False, prunes: bool = True) -> Edited:
+    """Change the one gist, wherever it is by now, and prune it unless told not to.
+
+    Merging duplicates does not prune, because the change or another duplicate may still reopen a note.
+    """
+    for _ in attempts():
+        with suppress(MovedError):
+            gist = settle(load_or_create_gists() if creates else load_gists())
+            return edit_gist(gist, then_prune(change) if prunes else change)
+    raise NoteError(f"the notes kept moving between gists, gave up after {MAX_ATTEMPTS} attempts")
 
 
-def find_copies(gists: list[Gist], name: str) -> list[Gist]:
-    """The note's gist, followed by any duplicates that are not merged yet."""
-    matches = same_name(gists, name)
-    if matches:
-        return oldest_first(matches)
-    names = sorted(gist.note_name for gist in gists if gist.note_name)
-    raise NoteError(f"there is no note {name!r}; the notes are: {', '.join(names) or '(none)'}")
+def read_gist(gist: Gist) -> Document:
+    with checkout(gist) as copy:
+        return parse_document(copy.text)
 
 
-def read_merged(matches: list[Gist]) -> Note:
-    """The note as it will be once its duplicates are merged; writes nothing."""
-    winner, *losers = matches
+def read_merged(gists: list[Gist]) -> Document:
+    """The content as it will be once the duplicates are merged; writes nothing."""
+    winner, *losers = gists
     copies = []
     # Duplicates merge into older ones, so reading the oldest last misses nothing that is merged meanwhile.
     for loser in reversed(losers):
         with suppress(MovedError):
-            copies.append(read_note(loser))
-    note = read_note(winner)
+            copies.append(read_gist(loser))
+    document = read_gist(winner)
     for copy in reversed(copies):
-        merge_change(copy)(note)
-    return note
+        merge_document(document, copy)
+    return document
 
 
-def create_note(name: str, change: Change) -> Gist:
-    note = Note(title=name, updated=updated_line())
-    change(note)
-    return create_gist(NOTE_PREFIX + name, NOTE_FILE, note.render())
+def read() -> tuple[Gist, Document]:
+    for _ in attempts():
+        gists = load_gists()
+        if not gists:
+            raise NoteError("there is no note yet; `add` creates the first one")
+        with suppress(MovedError):
+            return gists[0], read_merged(gists)
+    raise NoteError(f"the notes kept moving between gists, gave up after {MAX_ATTEMPTS} attempts")
+
+
+def run_git_here(*args: str) -> subprocess.CompletedProcess[str]:
+    """Read the user's repo with their own config, whose safe.directory may be what lets git read it."""
+    return run(["git", *args], environment={"LC_ALL": "C"})  # untranslated, because errors are compared
+
+
+def current_repo() -> str:
+    """The name of the git repo that this runs in, which is the same in all its worktrees."""
+    origin = run_git_here("config", "--get", "remote.origin.url").stdout.strip()
+    # A remote can be a URL, a path or host:path, and all end in the repo's name.
+    name = Path(origin.replace(":", "/")).name.removesuffix(".git")
+    if name:
+        return name
+    common = run_git_here("rev-parse", "--path-format=absolute", "--git-common-dir")
+    if common.returncode != 0:
+        # Without "(or any", a repo was found but is broken.
+        if "not a git repository (or any" in common.stderr:
+            return NO_REPO
+        raise NoteError(f"cannot tell the current repo, pass --repo to name it: {common.stderr.strip()}")
+    git_folder = Path(common.stdout.rstrip("\n"))
+    # A worktree's own folder is named after its branch, so the main checkout names the repo.
+    folder = git_folder.parent if git_folder.name == ".git" else top_level() or git_folder
+    return " ".join(folder.name.removesuffix(".git").split()) or NO_REPO
+
+
+def top_level() -> Path | None:
+    """The folder of the current checkout, or None in a bare repo."""
+    result = run_git_here("rev-parse", "--show-toplevel")
+    return Path(result.stdout.rstrip("\n")) if result.returncode == 0 else None
 
 
 @dataclass(frozen=True)
-class Edited:
-    gist: Gist
-    note: Note
+class NoteQuery:
+    """The note a command is about."""
+
+    name: str
+    repo: str
+    is_only_repo: bool  # whether to leave out notes with this name in other repos
+
+
+def parse_query(args: argparse.Namespace) -> NoteQuery:
+    name = one_line(args.note)
+    if args.repo is None:
+        return NoteQuery(name, current_repo(), is_only_repo=False)
+    return NoteQuery(name, one_line(args.repo), is_only_repo=True)
+
+
+def find_note(document: Document, query: NoteQuery) -> Place:
+    places = document.places
+    matches = [place for place in places if is_same_name(place.name, query.name)]
+    in_repo = [place for place in matches if is_same_name(place.repo, query.repo)]
+    if in_repo:
+        return in_repo[0]
+    if not matches or query.is_only_repo:
+        where = f" in {query.repo}" if query.is_only_repo else ""
+        names = ", ".join(f"{place.name} ({place.repo})" for place in places)
+        raise NoteError(f"there is no note {query.name!r}{where}; the notes are: {names or '(none)'}")
+    if len(matches) > 1:
+        repos = ", ".join(place.repo for place in matches)
+        raise NoteError(f"several repos have a note {query.name!r}: {repos}; pass --repo to pick one")
+    return matches[0]
+
+
+def ensure_note(document: Document, query: NoteQuery) -> Place:
+    section = document.ensure_section(query.repo)
+    if section.find(query.name) is None:
+        section.notes.append(Note(query.name))
+    return find_note(document, query)
+
+
+@dataclass(frozen=True)
+class NoteResult:
+    place: Place
     message: str
 
 
-def try_change_note(name: str, change: Change, creates: bool) -> Edited:
-    gists = load_gists()
-    if creates and not same_name(gists, name):
-        # Listing again shows whether another agent created the note at the same time.
-        gists = load_gists(create_note(name, change))
-    gist = settle(find_copies(gists, name))
-    note, message = edit_note(gist, change)
-    duplicates = same_name(gists, name)
-    try:
-        update_index([other for other in gists if other == gist or other not in duplicates], gist)
-    except NoteError as error:
-        raise NoteError(f"{name!r} is saved, but the index is not; `list` repairs it: {error}") from error
-    return Edited(gist, note, message)
+def note_change(query: NoteQuery, change: Change, creates: bool) -> DocumentChange:
+    """A change to one note, which is looked up in other repos on the first run only."""
+
+    def change_document(document: Document) -> NoteResult:
+        nonlocal query
+        place = ensure_note(document, query) if creates else find_note(document, query)
+        query = NoteQuery(place.name, place.repo, is_only_repo=True)
+        before = place.note.render()
+        message = change(place.note)
+        if place.note.render() != before:
+            place.note.updated = updated_line()
+        return NoteResult(place, message)
+
+    return change_document
 
 
-def change_note(name: str, change: Change, creates: bool = False) -> Edited:
-    """Change a note, then bring the index up to date."""
-    for _ in attempts():
-        try:
-            return try_change_note(name, change, creates)
-        except MovedError:
-            continue
-    raise NoteError(f"{name!r} kept moving between gists, gave up after {MAX_ATTEMPTS} attempts")
-
-
-def note_status(gist: Gist) -> str | None:
-    """The note's status, or None when it is gone. One note that cannot be read must not stop the others."""
-    try:
-        return read_note(gist).status
-    except MovedError:
-        return None
-    except UnreadableError as error:
-        print(f"warning: {error}", file=sys.stderr)
-        return UNREADABLE
-    except NoteError:
-        if fetch_gist(gist.id) is None:
-            return None
-        raise
-
-
-@dataclass(frozen=True)
-class IndexRow:
-    name: str
-    url: str
-    status: str
-
-    def __str__(self) -> str:
-        label = MARKDOWN_SPECIAL.sub(r"\\\1", self.name)
-        return f"- [{label}]({self.url}): {self.status}"
-
-
-def index_rows(gists: list[Gist], old_text: str, changed: Gist | None) -> list[IndexRow]:
-    """One row per note that exists. Only new notes and the changed one are read, or all of them for None."""
-    matches = [INDEX_ROW_PATTERN.match(line) for line in old_text.splitlines()]
-    old_statuses = {match.group(1): match.group(2) for match in matches if match}
-    listed_ids = {gist.id for gist in gists}
-    # GitHub's list may lag, so a note it leaves out loses its row only once its gist is gone.
-    unlisted = [fetch_gist(gist_id) for gist_id in old_statuses if gist_id not in listed_ids]
-    notes = [gist for gist in [*gists, *unlisted] if gist and gist.note_name]
-
-    def row(gist: Gist) -> IndexRow | None:
-        is_known = changed is not None and gist.id != changed.id
-        status = (is_known and old_statuses.get(gist.id)) or note_status(gist)
-        return IndexRow(gist.note_name, gist.url, status) if status else None
-
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        rows = [found for found in pool.map(row, notes) if found]
-    return sorted(rows, key=lambda row: (row.status == "archived", row.name.casefold(), row.url))
-
-
-def render_index(rows: list[IndexRow]) -> str:
-    open_rows = [str(row) for row in rows if row.status != "archived"]
-    archived_rows = [str(row) for row in rows if row.status == "archived"]
-    lines = ["# TODO notes", "", updated_line(), "", *(open_rows or ["No open notes."])]
-    if archived_rows:
-        lines += ["", "## Archived", "", *archived_rows]
-    return "\n".join(lines) + "\n"
-
-
-def index_matches(gists: list[Gist]) -> list[Gist]:
-    return [gist for gist in gists if gist.description == INDEX_DESCRIPTION]
-
-
-def try_update_index(gists: list[Gist], changed: Gist | None) -> tuple[Gist, list[IndexRow]] | None:
-    index = settle(index_matches(gists))
-    with checkout(index) as copy:
-        # Notes are read after the index was cloned, so an index that is accepted never holds an older count
-        # than the one it replaces.
-        rows = index_rows(gists, copy.text, changed)
-        old_lines = [line for line in copy.text.splitlines() if not line.startswith("Updated ")]
-        text = render_index(rows)
-        new_lines = [line for line in text.splitlines() if not line.startswith("Updated ")]
-        is_current = old_lines == new_lines or copy.push(text)
-    return (index, rows) if is_current else None
-
-
-def update_index(gists: list[Gist], changed: Gist | None) -> tuple[Gist, list[IndexRow]]:
-    """Bring the index up to date, creating it when needed. None for changed re-reads every note."""
-    known = [changed] if changed else []  # must survive listing again
-    for _ in attempts():
-        if not index_matches(gists):
-            known.append(create_gist(INDEX_DESCRIPTION, INDEX_FILE, render_index([])))
-            gists = load_gists(*known)
-        if len(index_matches(gists)) > 1:
-            changed = None  # a duplicate may hold newer counts, and a retry no longer sees it
-        try:
-            updated = try_update_index(gists, changed)
-        except MovedError:
-            updated = None
-        if updated:
-            return updated
-        gists = load_gists(*known)
-    raise NoteError(f"the index kept changing, gave up after {MAX_ATTEMPTS} attempts")
+def requested_change(args: argparse.Namespace) -> Change:
+    if args.command == "add":
+        return add_change([one_line(item) for item in args.items])
+    if args.command == "archive":
+        return archive
+    apply = {"done": mark_done, "undo": mark_open, "rm": remove_item}[args.command]
+    return item_change(one_line(args.item), apply)
 
 
 def run_change(args: argparse.Namespace) -> None:
-    name = one_line(args.note)
-    if args.command == "add":
-        edited = change_note(name, add_change([one_line(item) for item in args.items]), creates=True)
-    elif args.command == "archive":
-        edited = change_note(name, archive)
-    else:
-        apply = {"done": mark_done, "undo": mark_open, "rm": remove_item}[args.command]
-        edited = change_note(name, item_change(one_line(args.item), apply))
-    print(f"{edited.gist.note_name}: {edited.message} ({edited.note.status})")
-    print(edited.gist.url)
+    creates = args.command == "add"
+    edited = edit(note_change(parse_query(args), requested_change(args), creates), creates)
+    place = edited.result.place
+    print(f"{place}: {edited.result.message} ({place.note.status})")
+    if not any(other.note is place.note for other in edited.document.places):
+        print(f"the note was archived {ARCHIVE_DAYS} or more days ago, so it is now removed")
+        print(edited.gist.url)
+        return
+    print(note_url(edited.gist, edited.document, place))
 
 
 def run_show(args: argparse.Namespace) -> None:
-    for _ in attempts():
-        try:
-            matches = find_copies(load_gists(), one_line(args.note))
-            note = read_merged(matches)
-        except MovedError:
-            continue
-        gist = matches[0]
-        print(f"{gist.note_name} ({note.status})\n{gist.url}\n{note.updated}\n{numbered_body(note)}")
-        return
-    raise NoteError(f"{args.note!r} kept moving between gists")
+    query = parse_query(args)
+    gist, document = read()
+    place = find_note(document, query)
+    print(f"{place} ({place.note.status})\n{note_url(gist, document, place)}")
+    print(f"{place.note.updated}\n{numbered_body(place.note)}")
 
 
 def run_url(args: argparse.Namespace) -> None:
-    gists = load_gists()
-    if args.note is not None:
-        gist = find_copies(gists, one_line(args.note))[0]
-    elif matches := index_matches(gists):
-        gist = oldest_first(matches)[0]
-    else:
-        gist, _ = update_index(gists, None)
-    print(gist.url)
+    if args.note is None:
+        print(load_or_create_gists()[0].url)
+        return
+    query = parse_query(args)
+    gist, document = read()
+    print(note_url(gist, document, find_note(document, query)))
 
 
 def run_list(_args: argparse.Namespace) -> None:
-    index, rows = update_index(load_gists(), None)
-    for row in rows:
-        print(f"{row.name} ({row.status}) {row.url}")
-    print(f"index: {index.url}")
+    edited = edit(lambda document: None, creates=True)  # writes only after edits by hand or to prune
+    urls = note_urls(edited.gist, edited.document)
+    for place, url in zip(edited.document.places, urls, strict=True):
+        print(f"{place} ({place.note.status}) {url}")
+    print(f"gist: {edited.gist.url}")
+
+
+# ---- Migration from the per-note gists of older versions. To be removed one day. ----
+
+OLD_NOTE_PREFIX = "todo-note: "
+OLD_INDEX_DESCRIPTION = "todo-note index"
+OLD_RETIRED_PREFIX = "todo-note merged: "
+OLD_ARCHIVED_LINE = "**Archived:** the whole note is done."
+OLD_READERS = 8  # clones at the same time
+
+
+@dataclass(frozen=True)
+class OldGists:
+    notes: list[Gist]
+    indexes: list[Gist]
+    retired: list[Gist]  # copies that only point to another gist
+
+
+@dataclass(frozen=True)
+class OldNote:
+    gist: Gist
+    note: Note
+
+
+@dataclass(frozen=True)
+class SkippedGist:
+    gist: Gist
+    reason: str
+
+    def __str__(self) -> str:
+        return f"skipped {self.gist.description!r} {self.gist.url}: {self.reason}"
+
+
+def load_old_gists() -> OldGists:
+    own = oldest_first([gist for gist in list_gists() if is_own(gist)])
+    return OldGists(
+        notes=[gist for gist in own if gist.description.startswith(OLD_NOTE_PREFIX)],
+        indexes=[gist for gist in own if gist.description == OLD_INDEX_DESCRIPTION],
+        retired=[gist for gist in own if gist.description.startswith(OLD_RETIRED_PREFIX)],
+    )
+
+
+def old_repo(name: str) -> str:
+    """The repo that prefixes the name of an old note, as in "website: Release 2"."""
+    prefix, separator, _ = name.partition(": ")
+    return prefix if separator and len(prefix.split()) == 1 else NO_REPO
+
+
+def shield(line: str) -> str:
+    """Change a line that would be taken for a generated one in the new gist. It looks the same on GitHub."""
+    if is_done_edge(line):
+        return line.replace("details>", "details> ", 1)
+    if STATUS_PATTERN.match(line):
+        return line.replace("**", "__", 2)
+    return f" {line}" if UPDATED_PATTERN.match(line) else line
+
+
+def convert_old_entry(entry: str) -> Line:
+    """The entry as it stands in the new gist, where headings of a note start at level 4."""
+    heading = parse_heading(entry)
+    if heading:
+        level = min(max(heading.level + 2, 4), 6)
+        return entry.replace("#" * heading.level, "#" * level, 1)
+    line = parse_line(entry)
+    if isinstance(line, Item):
+        line.text = escape_html(line.text)
+    return line
+
+
+def parse_old_note(name: str, text: str) -> Note:
+    """Read the file of an old note: a title, an "Updated" line, perhaps the archived line, and the body."""
+    note = Note(name)
+    lines = trimmed(text.splitlines())
+    kept = []  # what a person changed in the generated lines
+    if lines[0].startswith("# "):
+        title = lines.pop(0)
+        if not is_same_name(" ".join(title.removeprefix("# ").split()), name):
+            kept.append(title)
+    has_updated = False
+    while lines:
+        line = lines[0].strip()
+        if line == OLD_ARCHIVED_LINE:
+            note.is_archived = True
+        elif line.startswith("Updated ") and not has_updated:
+            has_updated = True
+            generated, *remark = split_remark(line, is_intro=True)
+            match = UPDATED_PATTERN.match(generated)
+            note.updated = match["updated"] if match else ""
+            kept += remark if match else [line]
+        elif line:
+            break
+        lines.pop(0)
+    body = "\n".join(map(shield, [*kept, "", *lines]))
+    note.body = trimmed([convert_old_entry(entry) for entry in split_entries(body)])
+    return note
+
+
+def parse_old_checkout(gist: Gist, copy: Checkout) -> Note:
+    try:
+        text = copy.file.read_bytes().decode()
+    except UnicodeDecodeError as error:
+        raise NoteError(f"{copy.file.name} is not valid UTF-8") from error
+    if not text.strip():
+        raise NoteError(f"{copy.file.name} is empty")
+    return parse_old_note(one_line(gist.description.removeprefix(OLD_NOTE_PREFIX)), text)
+
+
+def read_old_note(gist: Gist) -> OldNote | SkippedGist | None:
+    """The note, why it cannot be read, or None when the gist is gone but still listed."""
+    try:
+        with checkout(gist) as copy:
+            return OldNote(gist, parse_old_checkout(gist, copy))
+    except MovedError:
+        return SkippedGist(gist, "it only points to another gist")
+    except NoteError as error:
+        reason = str(error)
+    try:
+        return SkippedGist(gist, reason) if fetch_gist(gist.id) else None
+    except NoteError:
+        return SkippedGist(gist, reason)
+
+
+def copy_block(block: Block, other: Block, copies_ticks: bool) -> None:
+    """Bring in what the block lacks. Unlike `merge_block`, it never reopens an item."""
+    if copies_ticks and isinstance(block.head, Item):
+        block.head.is_done = block.head.is_done or other.head.is_done
+    if not contains(block.aligned_tail, other.aligned_tail):
+        added = [shift_text(line, block.indent - other.indent) for line in other.tail]
+        block.tail = merge_tail(block.tail, added)
+    matches = match_blocks(block.children, other.children)
+    for child, known in zip(other.children, matches, strict=True):
+        if known:
+            copy_block(known, child, copies_ticks)
+        else:
+            insert_block(block, child)
+
+
+def copy_body(note: Note, other: Note, copies_ticks: bool) -> None:
+    blocks = parse_blocks(note.body)
+    copy_block(blocks, parse_blocks(other.body), copies_ticks)
+    note.body = trimmed(blocks.lines)
+
+
+def combine_old_notes(old_notes: list[OldNote]) -> Document:
+    """All old notes by repo. Of notes with the same name, an item is done if it is ticked in any of them."""
+    document = Document()
+    for note in (old.note for old in old_notes):
+        section = document.ensure_section(old_repo(note.title))
+        known = section.find(note.title)
+        if known is None:
+            section.notes.append(deepcopy(note))
+            continue
+        copy_body(known, deepcopy(note), copies_ticks=True)
+        known.is_archived = known.is_archived and note.is_archived
+        known.updated = known.updated or note.updated
+    return document
+
+
+def copy_old_note(section: Section, old: Note) -> None:
+    """Add the old note, or what the new one lacks of it. What was changed in the new one since stays."""
+    note = section.find(old.title)
+    if note is None:
+        section.notes.append(old)
+        return
+    open_before = note.open_count
+    copy_body(note, old, copies_ticks=False)
+    if not old.is_archived and note.open_count > open_before:
+        note.reopen()  # else the new open items would be hidden, and removed with the note
+
+
+def copy_change(old_document: Document) -> DocumentChange:
+    def change(document: Document) -> None:
+        # A copy, because the change may run again and both documents would share their items.
+        for place in deepcopy(old_document).places:
+            if place.note.is_archived:
+                place.note.archive(utc_now().date())
+            copy_old_note(document.ensure_section(place.repo), place.note)
+
+    return change
+
+
+def require_copied(block: Block, old: Block) -> None:
+    """Raise unless the block has all text and items of the old one, ticked where the old ones are."""
+    if isinstance(old.head, Item) and old.head.is_done and not block.head.is_done:
+        raise NoteError(f"{old.head.plain!r} is ticked in the old gist but open in the new one")
+    if not contains(block.aligned_tail, old.aligned_tail):
+        text = " ".join(join_lines(old.tail).split())
+        raise NoteError(f"the text {text!r} is not in the new gist")
+    for child, known in zip(old.children, match_blocks(block.children, old.children), strict=True):
+        if known is None:
+            raise NoteError(f"{child.key[1]!r} is not in the new gist")
+        require_copied(known, child)
+
+
+def require_old(gist: Gist) -> None:
+    """Raise unless the gist still is the old one that was listed."""
+    current = fetch_gist(gist.id)
+    if current is None or current.description != gist.description:
+        raise NoteError("someone just deleted or renamed it")
+
+
+def delete_gist(gist: Gist) -> None:
+    """Delete an old gist, and never any other."""
+    is_old = gist.description == OLD_INDEX_DESCRIPTION or gist.description.startswith(OLD_NOTE_PREFIX)
+    if not is_old or not is_own(gist):
+        raise NoteError("it is not an old gist of this account")
+    result = run(["gh", "api", "--method", "DELETE", f"gists/{gist.id}"])  # answers without JSON
+    if result.returncode != 0:
+        raise NoteError(f"it could not be deleted: {result.stderr.strip()}")
+
+
+def delete_old_note(gist: Gist, new_gist: Gist) -> None:
+    """Delete the old gist, or raise if anything in it is not in the new gist."""
+    with checkout(gist) as copy:
+        old = parse_old_checkout(gist, copy)
+        others = sorted(path.name for path in copy.root.iterdir() if path.name not in (".git", TODO_FILE))
+        if others:
+            raise NoteError(f"it has other files, which are not copied: {', '.join(others)}")
+        section = read_gist(new_gist).find(old_repo(old.title))
+        note = section.find(old.title) if section else None
+        if note is None:
+            raise NoteError("the new gist has no such note")
+        require_copied(parse_blocks(note.body), parse_blocks(old.body))
+        require_old(gist)
+        if not copy.is_current():
+            raise NoteError("someone just changed it")
+        delete_gist(gist)
+
+
+def try_delete_old_note(gist: Gist, new_gist: Gist) -> SkippedGist | None:
+    try:
+        delete_old_note(gist, new_gist)
+    except NoteError as error:
+        return SkippedGist(gist, str(error))
+    except MovedError as error:
+        return SkippedGist(gist, f"{error.gist.url} was just merged into another gist")
+    print(f"deleted {gist.description!r}", flush=True)  # progress, since this takes seconds per gist
+    return None
+
+
+def delete_old_indexes(known_ids: set[str]) -> list[SkippedGist]:
+    """Delete the index, unless an old note appeared that this run has not handled."""
+    old = load_old_gists()
+    unknown = [
+        SkippedGist(gist, "it is new, so run this again") for gist in old.notes if gist.id not in known_ids
+    ]
+    if unknown:
+        return unknown
+    skipped = []
+    for index in old.indexes:
+        try:
+            require_old(index)
+            delete_gist(index)
+        except NoteError as error:
+            skipped.append(SkippedGist(index, str(error)))
+        else:
+            print("deleted the old index")
+    return skipped
+
+
+def print_skipped(skipped: list[SkippedGist]) -> None:
+    for each in skipped:
+        print(each)
+
+
+def print_old_notes(document: Document) -> None:
+    for repo, places in itertools.groupby(document.places, key=lambda place: place.repo):
+        notes = [place.note for place in places]
+        print(f"{repo} ({len(notes)})")
+        for note in notes:
+            print(f"  {note.title} ({note.status})")
+
+
+def run_migrate(args: argparse.Namespace) -> None:
+    old = load_old_gists()
+    with ThreadPoolExecutor(OLD_READERS) as pool:
+        results = list(pool.map(read_old_note, old.notes))
+    old_notes = [result for result in results if isinstance(result, OldNote)]
+    skipped = [result for result in results if isinstance(result, SkippedGist)]
+    document = combine_old_notes(old_notes)
+    if args.dry_run:
+        print_old_notes(document)
+    notes = [place.note for place in document.places]
+    archived_count = sum(note.is_archived for note in notes)
+    print(
+        f"{len(notes)} notes in {len(document.sections)} repos from {len(old_notes)} old gists: "
+        f"{len(notes) - archived_count} open, {archived_count} archived"
+    )
+    print(f"{len(old.retired)} gists that were merged into another one before are left alone")
+    print_skipped(skipped)
+    if args.dry_run:
+        print("dry run: nothing was written")
+        return
+    if old_notes:
+        # Without pruning, so nothing is removed between the copy and its check.
+        new_gist = edit(copy_change(document), creates=True, prunes=False).gist
+        print(f"every note above is in {new_gist.url}", flush=True)
+    if args.delete_old:
+        attempted = [try_delete_old_note(each.gist, new_gist) for each in old_notes]
+        refused = [each for each in attempted if each]
+        print_skipped(refused)
+        skipped += refused
+        if not skipped:
+            skipped = delete_old_indexes({gist.id for gist in old.notes})
+            print_skipped(skipped)
+        print(f"deleted {len(old_notes) - len(refused)} old notes, skipped {len(skipped)} old gists")
+    if skipped:
+        raise NoteError(f"{len(skipped)} old gists were skipped, as listed above")
+
+
+def add_migrate_options(command: argparse.ArgumentParser) -> None:
+    modes = command.add_mutually_exclusive_group()
+    modes.add_argument("--dry-run", action="store_true", help="print the notes per repo and write nothing")
+    modes.add_argument(
+        "--delete-old",
+        action="store_true",
+        help="after copying, delete each old gist whose items and ticks are all in the new one, and then the "
+        "old index if none was skipped; takes some seconds per gist, and can be run again if interrupted",
+    )
+
+
+# ---- End of the migration. ----
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Keep simple TODO notes in secret GitHub gists, with one index gist that links them all.",
+        description="Keep simple TODO notes in one secret GitHub gist, under a header per repo and per note.",
         epilog=EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -775,7 +1767,12 @@ def build_parser() -> argparse.ArgumentParser:
         command.set_defaults(handler=handler)
         return command
 
-    add = add_command(
+    def add_note_command(name: str, summary: str, handler: Callable[[argparse.Namespace], None]):
+        command = add_command(name, summary, handler)
+        command.add_argument("--repo", help="the repo the note is under, instead of the current one")
+        return command
+
+    add = add_note_command(
         "add", "add items; creates the note, or reopens an archived one or a done item", run_change
     )
     add.add_argument("note")
@@ -783,20 +1780,30 @@ def build_parser() -> argparse.ArgumentParser:
 
     summaries = {"done": "tick an item", "undo": "untick an item", "rm": "remove an item"}
     for name, summary in summaries.items():
-        command = add_command(name, summary, run_change)
+        command = add_note_command(name, summary, run_change)
         command.add_argument("note")
         command.add_argument("item", help="an item number from `show`, or text that only one item contains")
 
-    show = add_command("show", "print a note with its item numbers", run_show)
+    show = add_note_command("show", "print a note with its item numbers", run_show)
     show.add_argument("note")
 
-    url = add_command("url", "print a note's URL, or the index URL without a name", run_url)
+    url = add_note_command("url", "print the gist's URL, with a link to the note's header if named", run_url)
     url.add_argument("note", nargs="?")
 
-    add_command("list", "print every note, and bring the index up to date", run_list)
+    add_command(
+        "list", "print every note, refresh the counts after edits by hand, and remove expired notes", run_list
+    )
 
-    archive_command = add_command("archive", "mark the whole note done; its gist is kept", run_change)
+    archive_command = add_note_command(
+        "archive",
+        f"move the note to its repo's collapsed Done list; it is removed after {ARCHIVE_DAYS} days",
+        run_change,
+    )
     archive_command.add_argument("note")
+
+    add_migrate_options(
+        add_command("migrate", "copy the old per-note gists into the one gist, and keep them", run_migrate)
+    )
     return parser
 
 
