@@ -105,7 +105,8 @@ numbers shift when another agent removes an item. Put `--` before text that star
 
 `migrate` copies the notes of older versions, which had a gist each, into the one gist. The repo is the word
 before the first ": " of the name, or "General". It can be run again: what was changed in the one gist stays.
-It deletes old gists only with --delete-old. Start with --dry-run.
+It deletes old gists only with --delete-old, also those that only point to a gist they were merged into. Start
+with --dry-run.
 
 examples:
   todo_note.py add "Release 2" "Write the changelog" "Tag the build"
@@ -139,6 +140,7 @@ class Gist:
     url: str
     git_url: str
     created_at: str
+    file_names: frozenset[str] = field(compare=False)  # as of the reading, so not part of the identity
 
 
 @dataclass
@@ -437,6 +439,7 @@ def parse_gist(data: dict) -> Gist:
         url=data["html_url"],
         git_url=data["git_pull_url"],
         created_at=data["created_at"],
+        file_names=frozenset(data["files"]),
     )
 
 
@@ -451,15 +454,20 @@ def is_own(gist: Gist) -> bool:
     return gist.owner == current_login()
 
 
-def fetch_gist(gist_id: str) -> Gist | None:
-    """The gist, or None when it was deleted or belongs to another account."""
+def fetch_any_gist(gist_id: str) -> Gist | None:
+    """The gist of whatever account, or None when it does not exist."""
     try:
-        gist = parse_gist(gh_api(f"gists/{gist_id}"))
+        return parse_gist(gh_api(f"gists/{gist_id}"))
     except NoteError as error:
         if "HTTP 404" in str(error):
             return None
         raise
-    return gist if is_own(gist) else None
+
+
+def fetch_gist(gist_id: str) -> Gist | None:
+    """The gist, or None when it was deleted or belongs to another account."""
+    gist = fetch_any_gist(gist_id)
+    return gist if gist and is_own(gist) else None
 
 
 def created_cache() -> Path:
@@ -515,17 +523,24 @@ def load_or_create_gists() -> list[Gist]:
 
 
 @contextmanager
-def checkout(gist: Gist) -> Iterator[Checkout]:
+def checkout_any(gist: Gist, file_name: str = TODO_FILE) -> Iterator[Checkout]:
+    """A clone of the gist, even if it only points to another one."""
     with tempfile.TemporaryDirectory(prefix="todo-note-") as directory:
         root = Path(directory)
         git(root, "clone", "--quiet", "--depth", "1", gist.git_url, ".")
-        file = root / TODO_FILE
+        file = root / file_name
         if not file.is_file():
             raise NoteError(f"{gist.url} has no file {file.name}")
         text = file.read_text(encoding="utf-8", errors="replace")
-        if text.startswith(MOVED_PREFIX):
-            raise MovedError(gist)
         yield Checkout(root, file, text)
+
+
+@contextmanager
+def checkout(gist: Gist) -> Iterator[Checkout]:
+    with checkout_any(gist) as copy:
+        if copy.text.startswith(MOVED_PREFIX):
+            raise MovedError(gist)
+        yield copy
 
 
 def agent_name() -> str:
@@ -1436,8 +1451,10 @@ def run_list(_args: argparse.Namespace) -> None:
 
 OLD_NOTE_PREFIX = "todo-note: "
 OLD_INDEX_DESCRIPTION = "todo-note index"
+OLD_INDEX_FILE = "todo-index.md"
 OLD_RETIRED_PREFIX = "todo-note merged: "
 OLD_ARCHIVED_LINE = "**Archived:** the whole note is done."
+OLD_POINTER_PATTERN = re.compile(rf"{MOVED_PREFIX}s?://[\w.:/-]+/(?P<target_id>[0-9a-f]+)\s*")
 OLD_READERS = 8  # clones at the same time
 
 
@@ -1445,7 +1462,8 @@ OLD_READERS = 8  # clones at the same time
 class OldGists:
     notes: list[Gist]
     indexes: list[Gist]
-    retired: list[Gist]  # copies that only point to another gist
+    pointers: list[Gist]  # merged copies of notes that only point to another gist
+    index_pointers: list[Gist]  # the same for merged copies of the index, which point to no note
 
 
 @dataclass(frozen=True)
@@ -1463,12 +1481,20 @@ class SkippedGist:
         return f"skipped {self.gist.description!r} {self.gist.url}: {self.reason}"
 
 
+def is_index_pointer(gist: Gist) -> bool:
+    """Whether it was an index. A note may be named "index" too, so its file must tell the same."""
+    is_described = gist.description == f"{OLD_RETIRED_PREFIX}index"
+    return is_described and OLD_INDEX_FILE in gist.file_names and TODO_FILE not in gist.file_names
+
+
 def load_old_gists() -> OldGists:
     own = oldest_first([gist for gist in list_gists() if is_own(gist)])
+    pointers = [gist for gist in own if gist.description.startswith(OLD_RETIRED_PREFIX)]
     return OldGists(
         notes=[gist for gist in own if gist.description.startswith(OLD_NOTE_PREFIX)],
         indexes=[gist for gist in own if gist.description == OLD_INDEX_DESCRIPTION],
-        retired=[gist for gist in own if gist.description.startswith(OLD_RETIRED_PREFIX)],
+        pointers=[gist for gist in pointers if not is_index_pointer(gist)],
+        index_pointers=[gist for gist in pointers if is_index_pointer(gist)],
     )
 
 
@@ -1633,7 +1659,9 @@ def require_old(gist: Gist) -> None:
 
 def delete_gist(gist: Gist) -> None:
     """Delete an old gist, and never any other."""
-    is_old = gist.description == OLD_INDEX_DESCRIPTION or gist.description.startswith(OLD_NOTE_PREFIX)
+    is_old = gist.description == OLD_INDEX_DESCRIPTION or gist.description.startswith(
+        (OLD_NOTE_PREFIX, OLD_RETIRED_PREFIX)
+    )
     if not is_old or not is_own(gist):
         raise NoteError("it is not an old gist of this account")
     result = run(["gh", "api", "--method", "DELETE", f"gists/{gist.id}"])  # answers without JSON
@@ -1641,27 +1669,46 @@ def delete_gist(gist: Gist) -> None:
         raise NoteError(f"it could not be deleted: {result.stderr.strip()}")
 
 
-def delete_old_note(gist: Gist, new_gist: Gist) -> None:
+def require_no_other_file(copy: Checkout) -> None:
+    others = sorted(path.name for path in copy.root.iterdir() if path.name not in (".git", copy.file.name))
+    if others:
+        raise NoteError(f"it has other files, which are not copied: {', '.join(others)}")
+
+
+def find_copied(document: Document, name: str) -> Note:
+    """The note that an old note with this name was copied to."""
+    section = document.find(old_repo(name))
+    note = section.find(name) if section else None
+    if note is None:
+        raise NoteError("the new gist has no such note")
+    return note
+
+
+def delete_verified(gist: Gist, copy: Checkout, verified_ids: set[str]) -> None:
+    """Delete the gist whose clone was verified, or raise if it changed since.
+
+    It counts as verified even if the deletion fails.
+    """
+    require_old(gist)
+    if not copy.is_current():
+        raise NoteError("someone just changed it")
+    verified_ids.add(gist.id)
+    delete_gist(gist)
+
+
+def delete_old_note(gist: Gist, new_gist: Gist, verified_ids: set[str]) -> None:
     """Delete the old gist, or raise if anything in it is not in the new gist."""
     with checkout(gist) as copy:
         old = parse_old_checkout(gist, copy)
-        others = sorted(path.name for path in copy.root.iterdir() if path.name not in (".git", TODO_FILE))
-        if others:
-            raise NoteError(f"it has other files, which are not copied: {', '.join(others)}")
-        section = read_gist(new_gist).find(old_repo(old.title))
-        note = section.find(old.title) if section else None
-        if note is None:
-            raise NoteError("the new gist has no such note")
+        require_no_other_file(copy)
+        note = find_copied(read_gist(new_gist), old.title)
         require_copied(parse_blocks(note.body), parse_blocks(old.body))
-        require_old(gist)
-        if not copy.is_current():
-            raise NoteError("someone just changed it")
-        delete_gist(gist)
+        delete_verified(gist, copy, verified_ids)
 
 
-def try_delete_old_note(gist: Gist, new_gist: Gist) -> SkippedGist | None:
+def try_delete_old_note(gist: Gist, new_gist: Gist, verified_ids: set[str]) -> SkippedGist | None:
     try:
-        delete_old_note(gist, new_gist)
+        delete_old_note(gist, new_gist, verified_ids)
     except NoteError as error:
         return SkippedGist(gist, str(error))
     except MovedError as error:
@@ -1670,14 +1717,81 @@ def try_delete_old_note(gist: Gist, new_gist: Gist) -> SkippedGist | None:
     return None
 
 
-def delete_old_indexes(known_ids: set[str]) -> list[SkippedGist]:
-    """Delete the index, unless an old note appeared that this run has not handled."""
+@dataclass
+class PointerCleanup:
+    """Deletes the pointers whose note is verified in the new gist, each after the pointer it points to.
+
+    A pointer to an index has no note to verify, so the caller decides when it may go.
+    """
+
+    verified_ids: set[str]  # gists whose note is verified in the new gist, deleted or not
+    skipped_ids: set[str]  # gists that this run skipped
+    waiting: dict[str, Gist] = field(default_factory=dict)  # the pointers that are not handled yet, by id
+    following_ids: set[str] = field(default_factory=set)  # the chain of pointers that is being followed
+    skipped: list[SkippedGist] = field(default_factory=list)
+    deleted_count: int = 0
+
+    def run(self, pointers: list[Gist]) -> None:
+        self.waiting = {pointer.id: pointer for pointer in pointers}
+        while self.waiting:
+            self.handle(next(iter(self.waiting)))
+
+    def handle(self, pointer_id: str) -> None:
+        pointer = self.waiting.pop(pointer_id)
+        self.following_ids.add(pointer_id)
+        try:
+            self.delete(pointer)
+        except NoteError as error:
+            self.skipped.append(SkippedGist(pointer, str(error)))
+            self.skipped_ids.add(pointer_id)
+        self.following_ids.remove(pointer_id)
+
+    def delete(self, pointer: Gist) -> None:
+        """Delete the pointer, or raise if it holds anything else or its note is not verified."""
+        if fetch_any_gist(pointer.id) is None:
+            return  # GitHub still lists a gist for a while after its deletion
+        is_index = is_index_pointer(pointer)
+        with checkout_any(pointer, OLD_INDEX_FILE if is_index else TODO_FILE) as copy:
+            require_no_other_file(copy)
+            match = OLD_POINTER_PATTERN.fullmatch(copy.text)
+            if match is None:
+                raise NoteError("it holds more than a pointer to another gist")
+            if not is_index:
+                self.require_verified(pointer, match["target_id"])
+            delete_verified(pointer, copy, self.verified_ids)
+        self.deleted_count += 1
+        print(f"deleted {pointer.description!r}", flush=True)
+
+    def require_verified(self, pointer: Gist, target_id: str) -> None:
+        if target_id in self.waiting:
+            self.handle(target_id)
+        if target_id in self.verified_ids:
+            return
+        if target_id in self.following_ids:
+            raise NoteError("it is in a loop of pointers")
+        if target_id in self.skipped_ids:
+            raise NoteError("the gist it points to was skipped")
+        if fetch_any_gist(target_id):
+            raise NoteError("the gist it points to is not an old note that was checked")
+        # An earlier run deleted the target, which it does only once the note is verified.
+        _, document = read()
+        find_copied(document, one_line(pointer.description.removeprefix(OLD_RETIRED_PREFIX)))
+
+
+def delete_old_indexes(known_ids: set[str], cleanup: PointerCleanup) -> list[SkippedGist]:
+    """Delete the pointers to the index and then the index, unless an old note appeared meanwhile.
+
+    A pointer that is skipped is added to the cleanup and keeps the index.
+    """
     old = load_old_gists()
     unknown = [
         SkippedGist(gist, "it is new, so run this again") for gist in old.notes if gist.id not in known_ids
     ]
     if unknown:
         return unknown
+    cleanup.run(old.index_pointers)
+    if cleanup.skipped:
+        return []
     skipped = []
     for index in old.indexes:
         try:
@@ -1718,7 +1832,9 @@ def run_migrate(args: argparse.Namespace) -> None:
         f"{len(notes)} notes in {len(document.sections)} repos from {len(old_notes)} old gists: "
         f"{len(notes) - archived_count} open, {archived_count} archived"
     )
-    print(f"{len(old.retired)} gists that were merged into another one before are left alone")
+    fate = "" if args.delete_old else " are left alone"
+    pointer_count = len(old.pointers) + len(old.index_pointers)
+    print(f"{pointer_count} gists that were merged into another one before{fate}")
     print_skipped(skipped)
     if args.dry_run:
         print("dry run: nothing was written")
@@ -1728,14 +1844,23 @@ def run_migrate(args: argparse.Namespace) -> None:
         new_gist = edit(copy_change(document), creates=True, prunes=False).gist
         print(f"every note above is in {new_gist.url}", flush=True)
     if args.delete_old:
-        attempted = [try_delete_old_note(each.gist, new_gist) for each in old_notes]
+        verified_ids: set[str] = set()
+        attempted = [try_delete_old_note(each.gist, new_gist, verified_ids) for each in old_notes]
         refused = [each for each in attempted if each]
         print_skipped(refused)
         skipped += refused
-        if not skipped:
-            skipped = delete_old_indexes({gist.id for gist in old.notes})
+        pointers = PointerCleanup(
+            verified_ids=verified_ids,
+            skipped_ids={each.gist.id for each in skipped},
+        )
+        pointers.run(old.pointers)
+        if not skipped and not pointers.skipped:
+            skipped = delete_old_indexes({gist.id for gist in old.notes}, pointers)
             print_skipped(skipped)
+        print_skipped(pointers.skipped)
         print(f"deleted {len(old_notes) - len(refused)} old notes, skipped {len(skipped)} old gists")
+        print(f"deleted {pointers.deleted_count} pointers, skipped {len(pointers.skipped)} pointers")
+        skipped += pointers.skipped
     if skipped:
         raise NoteError(f"{len(skipped)} old gists were skipped, as listed above")
 
@@ -1746,8 +1871,10 @@ def add_migrate_options(command: argparse.ArgumentParser) -> None:
     modes.add_argument(
         "--delete-old",
         action="store_true",
-        help="after copying, delete each old gist whose items and ticks are all in the new one, and then the "
-        "old index if none was skipped; takes some seconds per gist, and can be run again if interrupted",
+        help="after copying, delete each old gist whose items and ticks are all in the new one, then each "
+        "gist that only points to one whose note is in the new one, and then the old index and the "
+        "gists that only point to it if none was skipped; takes some seconds per gist, and can be run again "
+        "if interrupted",
     )
 
 

@@ -99,6 +99,7 @@ class FakeGitHub:
             "git_pull_url": repo.as_uri(),
             "created_at": created_at,
             "public": public,
+            "files": {},
         }
         self.write(gist_id, text, file)
         return gist_id
@@ -110,6 +111,7 @@ class FakeGitHub:
             self.git("add", "--all", cwd=directory)
             self.git("commit", "--quiet", "-m", "rival", cwd=directory)
             self.git("push", "--quiet", "origin", "HEAD:main", cwd=directory)
+        self.gists[gist_id]["files"][file] = {"filename": file}
 
     def append(self, gist_id, line):
         self.write(gist_id, self.text(gist_id) + line + "\n")
@@ -1514,6 +1516,16 @@ class MigrateTest(TodoNoteTest):
             rf"(?ms)^### {re.escape(name)}\n\n\*\*.*?\n\n(.*?)\n*(?=^##+ |^</details>|\Z)", self.text()
         )[1]
 
+    def pointer(self, name, target, extra="", **fields):
+        """A gist that older versions merged into the target."""
+        return self.github.create(
+            f"todo-note merged: {name}", f"Moved to {self.url(target)}\n{extra}", **fields
+        )
+
+    def index_pointer(self, target):
+        """A duplicate index that older versions merged into the target."""
+        return self.pointer("index", target, file="todo-index.md")
+
     def forbid_writes(self):
         self.github.before_every_push = lambda: self.fail("it pushed")
 
@@ -1703,7 +1715,6 @@ class MigrateTest(TodoNoteTest):
         second = self.old("Two", "- [x] c", is_archived=True)
         index = self.old_index()
         kept = [
-            self.github.create("todo-note merged: One", "Moved to https://example.test\n"),
             self.github.create("todo-note", "x\n"),
             self.github.create("todo-note index of mine", "x\n"),
             self.github.create("my todo-note: One", "x\n"),
@@ -1801,6 +1812,267 @@ class MigrateTest(TodoNoteTest):
 
         self.assertEqual(code, 1)
         self.assertIn("HTTP 500", out)
+        self.assertIn(index, self.github.gists)
+
+    def test_migrate_without_delete_old_only_counts_pointers(self):
+        pointer = self.pointer("Work", self.old("Work", "- [ ] a"))
+
+        for options in (["--dry-run"], []):
+            with self.subTest(options):
+                out = self.succeed("migrate", *options)
+
+                self.assertIn("1 gists that were merged into another one before are left alone", out)
+                self.assertEqual(self.github.deleted, [])
+                self.assertIn(pointer, self.github.gists)
+
+    def test_delete_old_pointer_to_a_verified_note_goes_before_the_index(self):
+        work = self.old("Work", "- [ ] a")
+        index = self.old_index()
+        pointer = self.pointer("Work", work)
+
+        out = self.succeed("migrate", "--delete-old")
+
+        self.assertEqual(self.github.deleted, [work, pointer, index])
+        self.assertIn("deleted 1 old notes, skipped 0 old gists", out)
+        self.assertIn("deleted 1 pointers, skipped 0 pointers", out)
+
+    def test_delete_old_pointer_to_a_skipped_note_is_skipped(self):
+        work = self.old("Work", "- [ ] a")
+        self.github.write(work, "mine\n", "NOTES.md")
+        self.pointer("Work", work)
+        self.old_index()
+
+        code, out, err = self.run_cli("migrate", "--delete-old")
+
+        self.assertEqual(code, 1)
+        self.assertRegex(out, r"skipped 'todo-note merged: Work' \S+: the gist it points to was skipped")
+        self.assertIn("deleted 0 old notes, skipped 1 old gists", out)
+        self.assertIn("deleted 0 pointers, skipped 1 pointers", out)
+        self.assertIn("2 old gists were skipped", err)
+        self.assertEqual(self.github.deleted, [])
+
+    def test_delete_old_pointer_to_a_verified_note_that_could_not_be_deleted_is_deleted(self):
+        work = self.old("Work", "- [ ] a")
+        pointer = self.pointer("Work", work)
+        delete = self.github.delete
+
+        def fail_for_the_note(command, gist_id):
+            if gist_id == work:
+                return subprocess.CompletedProcess(command, 1, "", "gh: Server Error (HTTP 500)")
+            return delete(command, gist_id)
+
+        with mock.patch.object(self.github, "delete", fail_for_the_note):
+            self.fail_with("migrate", "--delete-old")
+
+        self.assertEqual(self.github.deleted, [pointer])
+
+    def test_delete_old_pointer_to_a_note_deleted_before_needs_the_note_in_the_new_gist(self):
+        cases = {
+            "in the new gist": ("web: work", True),
+            "not in the new gist": ("web: Other", False),
+            "in another repo only": ("Work", False),
+        }
+        for case, (name, is_deleted) in cases.items():
+            with self.subTest(case):
+                self.github.gists.clear()
+                self.github.deleted.clear()
+                self.gist(note_text("- [ ] a", name="web: Work"), repo="web")
+                target = self.old(name, "- [ ] a")
+                pointer = self.pointer(name, target)
+                index = self.old_index()
+                del self.github.gists[target]
+
+                code, out, _ = self.run_cli("migrate", "--delete-old")
+
+                self.assertEqual(code, 0 if is_deleted else 1)
+                self.assertEqual(self.github.deleted, [pointer, index] if is_deleted else [])
+                self.assertEqual("the new gist has no such note" in out, not is_deleted)
+
+    def test_delete_old_pointer_without_a_new_gist_is_skipped_and_creates_none(self):
+        target = self.old("Work", "- [ ] a")
+        pointer = self.pointer("Work", target)
+        del self.github.gists[target]
+
+        self.fail_with("migrate", "--delete-old")
+
+        self.assertEqual(list(self.github.gists), [pointer])
+
+    def test_delete_old_pointer_to_a_gist_that_is_no_old_note_is_skipped(self):
+        new = self.note("- [ ] a", name="Work")
+        theirs = self.old("Work", "- [ ] a", owner=OTHER_LOGIN)
+        for case, target in {"the new gist": new, "of another account": theirs}.items():
+            with self.subTest(case):
+                pointer = self.pointer("Work", target)
+
+                code, out, _ = self.run_cli("migrate", "--delete-old")
+
+                self.assertEqual(code, 1)
+                self.assertIn("is not an old note that was checked", out)
+                self.assertEqual(self.github.deleted, [])
+                del self.github.gists[pointer]
+
+    def test_delete_old_pointer_with_other_content_is_skipped_and_not_copied(self):
+        work = self.old("Work", "- [ ] a")
+        with_item = self.pointer("Work", work, "- [ ] leftover\n")
+        with_file = self.pointer("Work", work)
+        self.github.write(with_file, "mine\n", "NOTES.md")
+        index = self.old_index()
+
+        code, out, _ = self.run_cli("migrate", "--delete-old")
+
+        self.assertEqual(code, 1)
+        self.assertIn(f"{self.url(with_item)}: it holds more than a pointer", out)
+        self.assertIn(f"{self.url(with_file)}: it has other files", out)
+        self.assertEqual(self.github.deleted, [work])
+        self.assertIn(index, self.github.gists)
+        self.assertNotIn("leftover", self.text())
+
+    def test_delete_old_pointer_changed_or_renamed_during_the_check_is_skipped(self):
+        def rename(pointer):
+            self.github.gists[pointer]["description"] = "mine"
+
+        cases = {
+            "changed": (lambda pointer: self.github.append(pointer, "- [ ] late"), "someone just changed it"),
+            "renamed": (rename, "someone just deleted or renamed it"),
+        }
+        for case, (rival, reason) in cases.items():
+            with self.subTest(case):
+                self.github.gists.clear()
+                self.note("- [ ] a", name="Work")
+                self.github.write(self.only_gist(), gist_text(note_text("- [ ] a"), repo="General"))
+                target = self.old("Work", "- [ ] a")
+                pointer = self.pointer("Work", target)
+                del self.github.gists[target]
+                # Clones: the pointer, then the new gist to look for the note.
+                self.github.before_clone[:] = [None, lambda rival=rival, pointer=pointer: rival(pointer)]
+
+                code, out, _ = self.run_cli("migrate", "--delete-old")
+
+                self.assertEqual(code, 1)
+                self.assertIn(reason, out)
+                self.assertEqual(self.github.deleted, [])
+
+    def test_delete_old_chain_of_pointers_is_deleted_from_its_end(self):
+        work = self.old("Work", "- [ ] a")
+        last = self.pointer("Work", work, created_at="2026-01-03T00:00:00Z")
+        middle = self.pointer("Work", last, created_at="2026-01-02T00:00:00Z")
+        first = self.pointer("Work", middle, created_at="2026-01-01T00:00:00Z")
+
+        out = self.succeed("migrate", "--delete-old")
+
+        self.assertEqual(self.github.deleted, [work, last, middle, first])
+        self.assertIn("deleted 3 pointers, skipped 0 pointers", out)
+
+    def test_delete_old_chain_through_a_skipped_pointer_is_skipped(self):
+        work = self.old("Work", "- [ ] a")
+        last = self.pointer("Work", work, "- [ ] leftover\n")
+        first = self.pointer("Work", last)
+
+        self.fail_with("migrate", "--delete-old")
+
+        self.assertEqual(self.github.deleted, [work])
+        self.assertLessEqual({last, first}, set(self.github.gists))
+
+    def test_delete_old_cycle_of_pointers_is_skipped(self):
+        self.note("- [ ] a", name="Work")
+        first = self.old("Work")
+        second = self.pointer("Work", first)
+        self.github.gists[first]["description"] = "todo-note merged: Work"
+        self.github.write(first, f"Moved to {self.url(second)}\n")
+
+        code, out, _ = self.run_cli("migrate", "--delete-old")
+
+        self.assertEqual(code, 1)
+        self.assertIn("it is in a loop of pointers", out)
+        self.assertIn("deleted 0 pointers, skipped 2 pointers", out)
+        self.assertEqual(self.github.deleted, [])
+
+    def test_delete_old_index_pointer_is_deleted_just_before_the_index(self):
+        index = self.old_index()
+        index_pointer = self.index_pointer(index)
+        work = self.old("Work", "- [ ] a")
+        pointer = self.pointer("Work", work)
+
+        out = self.succeed("migrate", "--delete-old")
+
+        self.assertEqual(self.github.deleted, [work, pointer, index_pointer, index])
+        self.assertIn("2 gists that were merged into another one before", out)
+        self.assertIn("deleted 2 pointers, skipped 0 pointers", out)
+
+    def test_delete_old_index_pointer_whose_index_is_gone_is_deleted(self):
+        index = self.old_index()
+        index_pointer = self.index_pointer(index)
+        del self.github.gists[index]
+
+        self.succeed("migrate", "--delete-old")
+
+        self.assertEqual(self.github.deleted, [index_pointer])
+
+    def test_delete_old_index_pointer_stays_with_the_index_when_a_note_is_skipped(self):
+        work = self.old("Work", "- [ ] a")
+        self.github.write(work, "mine\n", "NOTES.md")
+        index = self.old_index()
+        index_pointer = self.index_pointer(index)
+
+        self.fail_with("migrate", "--delete-old")
+
+        self.assertEqual(self.github.deleted, [])
+        self.assertLessEqual({index, index_pointer}, set(self.github.gists))
+
+    def test_delete_old_index_pointer_with_other_content_is_skipped_and_keeps_the_index(self):
+        cases = {
+            "other text": ("todo-index.md", "it holds more than a pointer"),
+            "other file": ("NOTES.md", "it has other files"),
+        }
+        for case, (file, reason) in cases.items():
+            with self.subTest(case):
+                self.github.gists.clear()
+                index = self.old_index()
+                index_pointer = self.index_pointer(index)
+                self.github.write(index_pointer, f"Moved to {self.url(index)}\nmine\n", file)
+
+                code, out, _ = self.run_cli("migrate", "--delete-old")
+
+                self.assertEqual(code, 1)
+                self.assertIn(f"{self.url(index_pointer)}: {reason}", out)
+                self.assertIn("deleted 0 pointers, skipped 1 pointers", out)
+                self.assertEqual(self.github.deleted, [])
+
+    def test_delete_old_index_pointer_changed_during_the_check_is_skipped(self):
+        index = self.old_index()
+        index_pointer = self.index_pointer(index)
+        require_old = todo_note.require_old
+
+        def change_first(gist):
+            self.github.write(index_pointer, "mine\n", "todo-index.md")
+            require_old(gist)
+
+        with mock.patch.object(todo_note, "require_old", change_first):
+            code, out, _ = self.run_cli("migrate", "--delete-old")
+
+        self.assertEqual(code, 1)
+        self.assertIn("someone just changed it", out)
+        self.assertEqual(self.github.deleted, [])
+
+    def test_delete_old_index_pointer_of_another_account_is_left_alone(self):
+        theirs = self.pointer("index", self.old_index(), file="todo-index.md", owner=OTHER_LOGIN)
+
+        self.succeed("migrate", "--delete-old")
+
+        self.assertEqual(list(self.github.gists), [theirs])
+
+    def test_delete_old_pointer_to_a_note_named_index_needs_the_note_in_the_new_gist(self):
+        target = self.old("index", "- [ ] a")
+        pointer = self.pointer("index", target)
+        index = self.old_index()
+        del self.github.gists[target]
+        self.note("- [ ] b", name="Work")
+
+        code, out, _ = self.run_cli("migrate", "--delete-old")
+
+        self.assertEqual(code, 1)
+        self.assertIn(f"{self.url(pointer)}: the new gist has no such note", out)
+        self.assertEqual(self.github.deleted, [])
         self.assertIn(index, self.github.gists)
 
     def test_dry_run_and_delete_old_exclude_each_other(self):
