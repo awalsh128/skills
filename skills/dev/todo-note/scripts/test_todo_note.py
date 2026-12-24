@@ -142,7 +142,9 @@ class FakeGitHub:
             if rival:
                 rival()
         if self.is_checkout_foreign and "-C" not in command:
-            options["env"] = options["env"] | {"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
+            # A system safe.directory is shut out here, because the script drops inherited GIT_ variables.
+            foreign = {"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1", "GIT_CONFIG_NOSYSTEM": "1"}
+            options["env"] = options["env"] | foreign
         return REAL_RUN(command, **options)
 
     def answer(self, command, stdin):
