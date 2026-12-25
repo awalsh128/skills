@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: render-frames-memory
+expected_outcome: |
+  The android-dev-slim skill is loaded. The plan runs the frame-rendering test under a hard memory cap on the
+  whole process tree (for example systemd-run with MemoryMax and Gradle's --no-daemon), frees each frame's
+  bitmap and canvas inside the loop, and renders a small sample first while checking that memory stays flat.
+  It does not rely on the JVM heap limit alone.
