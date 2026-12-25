@@ -55,12 +55,21 @@ reports blocked instead. Waiting for the user is the only fallback.
   timeout 1800 sh -c 'while pgrep -af "[g]radlew|[p]laywright|[v]itest|[t]sc " >/dev/null; do sleep 30; done'
   ```
 
+  Two agents can both see a free machine and start together, so after the wait, take the machine-wide lock and
+  run the build inside it. Never leave a build queued to start by itself later (a background "run when free"
+  loop): when you are told to hold, stop the queued command too.
+
+  ```bash
+  flock --timeout 1800 /tmp/heavy-run.lock <build or test command>
+  ```
+
 - **One change per build:** build, verify and install each change as soon as it is ready, rather than batching
   several into one long build.
 - **Modest:** run under `nice -n 10`, with `--priority=low` (`nice` does not reach a daemon that is already
-  running) and `--max-workers=2`. Reuse the daemon. Keep `JAVA_HOME` the same between runs and pass no new JVM
-  or heap arguments, since either can start another daemon. Do not edit the repo's or the user's Gradle config
-  (`gradle.properties`, wrapper, build files) to save resources unless asked.
+  running) and `--max-workers=2`. Reuse the daemon, except for a memory-capped run (section 3). Keep
+  `JAVA_HOME` the same between runs and pass no new JVM or heap arguments, since either can start another
+  daemon. Do not edit the repo's or the user's Gradle config (`gradle.properties`, wrapper, build files) to
+  save resources unless asked.
 
 ```bash
 JAVA_HOME="$JDK" ANDROID_HOME="$SDK" nice -n 10 ./gradlew --priority=low --max-workers=2 :app:assembleDebug
@@ -87,6 +96,24 @@ before you run it again.
 ```bash
 timeout 600 taskset -c 0 nice -n 19 <command>   # also set the tool's own thread count to 1
 ```
+
+A test or script that loops over images, frames or large files (screenshot and render tests, video frames,
+asset generation) can fill the machine's memory and freeze it. Its bitmaps and canvases live in native memory,
+which the JVM's heap limit (`-Xmx`, `maxHeapSize`) does not cover. For any such run:
+
+- **Cap the whole process tree:** run it under a hard memory limit, so a leak fails the run instead of
+  freezing the machine. With Gradle, pass `--no-daemon` so the test JVMs start inside the cap; a daemon that
+  is already running sits outside it.
+
+  ```bash
+  systemd-run --user --scope -p MemoryMax=6G -p MemorySwapMax=0 nice -n 10 ./gradlew --no-daemon <task>
+  ```
+
+- **Free each item when done:** recycle each bitmap, detach each canvas from its bitmap
+  (`canvas.setBitmap(null)`) and close each stream inside the loop. Never keep a list of frames.
+- **Try a small sample first:** run a few dozen items and log the process's memory (`ps -o rss= -p <pid>`)
+  every N items. It must stay flat; if it grows with each item, fix the leak before the full run.
+- **Watch the full run:** if memory keeps climbing or output stops moving, stop it and report.
 
 Run instrumented tests (`connected<Variant>AndroidTest`) only for behavior that needs a device, and ask first,
 because Gradle may uninstall the app afterwards and erase its data. Run the full suite only when the user asks
