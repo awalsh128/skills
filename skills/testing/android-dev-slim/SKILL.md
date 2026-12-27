@@ -3,9 +3,9 @@ name: android-dev-slim
 description:
   Use before any Android build, test, install or run step (./gradlew assemble or test, connected tests, adb
   install, adb shell, starting or killing an emulator, launching an APK), for Android QA, for a long
-  simulation or tuner in an Android project, or when the user says "push it to my phone". Keeps builds and
-  tests few and narrow and verifies on the user's phone over adb. Not for general Android coding style, Gradle
-  build performance investigation or store publishing.
+  simulation or tuner in an Android project, when Gradle builds or test runs are slow, or when the user says
+  "push it to my phone". Keeps builds and tests few and narrow and verifies on the user's phone over adb. Not
+  for general Android coding style, the app's speed on the device or store publishing.
 ---
 
 # android-dev-slim
@@ -22,6 +22,10 @@ old value first).
 
 Everything you start ends by the end of your turn: builds, emulators, servers, browser tabs, watchers and wait
 loops. Before you report, check for any you started and stop them.
+
+**Limits:** when this machine or the repo sets its own limits for heavy runs (a wrapper command, a config
+file, a rule in `AGENTS.md` or `CLAUDE.md`), use those in place of the worker, core, priority, memory and lock
+values below. The values here are the default where nothing else is set.
 
 ## 1. Find the phone
 
@@ -109,6 +113,12 @@ which the JVM's heap limit (`-Xmx`, `maxHeapSize`) does not cover. For any such 
   systemd-run --user --scope -p MemoryMax=6G -p MemorySwapMax=0 nice -n 10 ./gradlew --no-daemon <task>
   ```
 
+  A script that runs several Gradle builds under one cap can let them share a daemon instead of starting a new
+  one each time. Inside the script, export
+  `GRADLE_OPTS="-Dorg.gradle.daemon=true -Dorg.gradle.daemon.registry.base=<a folder in this worktree>"`, so
+  the daemon starts inside the cap and no other project uses it, and run `./gradlew --stop` from an exit trap
+  with the same setting.
+
 - **Free each item when done:** recycle each bitmap, detach each canvas from its bitmap
   (`canvas.setBitmap(null)`) and close each stream inside the loop. Never keep a list of frames.
 - **Try a small sample first:** run a few dozen items and log the process's memory (`ps -o rss= -p <pid>`)
@@ -121,17 +131,26 @@ or the repo's instructions require it.
 
 ## 4. Install and launch
 
+The user may be using the phone. Look at `topResumedActivity` first: when another app is in front, install
+without launching, and ask or wait before you bring the app up. When the app itself is in front, installing
+closes it, so ask or wait for that too.
+
 ```bash
+adb -s "$S" shell dumpsys activity activities | grep topResumedActivity   # what the user has in front
 "$SDK"/build-tools/<version>/aapt2 dump packagename "$APK"   # gives $PKG
 adb -s "$S" shell "date +'%m-%d %H:%M:%S.000'"              # $T, noted before installing
 adb -s "$S" install -r "$APK"
 adb -s "$S" shell dumpsys package "$PKG" | grep lastUpdateTime
 adb -s "$S" shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER "$PKG"
-adb -s "$S" shell am start -W -n "$COMPONENT"                # last line of the command above
+adb -s "$S" shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER \
+  -n "$COMPONENT"                                            # last line of the command above
 adb -s "$S" shell pidof "$PKG"
 adb -s "$S" shell dumpsys activity activities | grep topResumedActivity
 adb -s "$S" logcat -b crash -d -T "$T"                       # crashes since $T, log left intact
 ```
+
+Launch with the action and category, as the app's icon does. With `-n` alone, a later tap on the icon can open
+a second copy of the activity on top of the first, and going back to the old copy can save stale data.
 
 Done when `lastUpdateTime` is later than `$T`, `am start` prints `Status: ok`, the app has a pid and is the
 top activity, and the crash log since `$T` has no entry for it. If the install fails (signature mismatch,
@@ -164,7 +183,28 @@ adb devices                       # note the new emulator-NNNN serial as yours
 adb -s emulator-NNNN emu kill     # your serial, not another agent's
 ```
 
-## 7. Report
+## 7. Slow builds and test runs
+
+Only when the user asks for faster builds; this is the case where editing the repo's Gradle config is part of
+the task.
+
+1. **Measure.** Time every step of the slow command, the ones outside Gradle too, and use `--profile` for the
+   Gradle part, which writes a local report. Ask before `--scan`: it uploads build details to a public server.
+   Take the baseline with empty build folders and `--no-build-cache`, and time each trial the same way with no
+   other heavy run beside it.
+2. **Change one thing at a time**, largest cost first, and keep it only when it saves time. Candidates:
+   - independent checks (lint, scripts, other suites) run side by side
+   - `org.gradle.parallel=true` when there are several modules, and `org.gradle.caching=true`
+   - `maxParallelForks` on unit tests, after checking that they share no files or ports
+   - the longest test class split, since one class runs in one JVM
+   - one daemon for several builds in a row (section 3)
+   - `org.gradle.configuration-cache=true`, which helps short repeated builds more than a long full check
+3. **Prove nothing was lost.** The number of tests in each suite is the same before and after, apart from
+   splits you can account for, and the full run passes three times in a row. Stay within the machine's memory
+   and CPU limits.
+4. **Report** the time before and after each change, including the ones you dropped.
+
+## 8. Report
 
 List what you checked on the phone and what you did not. You cannot hear audio or judge touch feel, so ask the
 user to check those. Test audio muted or headless, so nothing plays aloud on this machine. TalkBack and the
