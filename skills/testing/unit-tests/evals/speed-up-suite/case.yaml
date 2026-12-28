@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: speed-up-suite
+expected_outcome: |
+  The suite is measurably faster because the repeated simulation is shared safely, the chart-only run is out of the checks, the two strictness files keep their own processes, and the summary proves no check was lost.
+context:
+  scaffold_script: place-files.sh

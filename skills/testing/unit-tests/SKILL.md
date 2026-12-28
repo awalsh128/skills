@@ -31,6 +31,8 @@ either skill is unavailable, continue with these rules.
   covered, and list wider issues as suggestions.
 - **Audit**: the user asks whether tests are good or says "check". Report each finding with `file:line`, the
   rule, and the concrete fix. Edit nothing until asked.
+- **Speed up**: the user wants a slow or redundant suite made faster or smaller. Follow
+  `references/slow-suites.md`; asked only whether it can be done, measure and report as in Audit.
 
 ## Before writing
 
@@ -69,6 +71,8 @@ A test describes what the unit does for its callers, so it survives any refactor
   `describe("withdraw")` > `it("throws when funds are insufficient")` in Jest,
   `TestWithdraw/insufficient_funds_returns_error` in Go. A reader should know what broke from the name alone.
 - A regression test carries a comment linking the bug or issue it guards (`// Regression: #412`).
+- Each test asserts something that fails when the behavior breaks. A run that only writes a file for a person
+  to look at (a picture, a report) checks nothing; give it its own command, outside the test run.
 
 ### Named values, kept local
 
@@ -104,10 +108,12 @@ A test describes what the unit does for its callers, so it survives any refactor
 ### Isolated, parallel, deterministic
 
 - Each test creates the data it needs and leaves nothing behind. No module-level mutable state, no order
-  dependence between tests.
+  dependence between tests. One exception: an expensive, deterministic, read-only result may be computed once
+  and shared, under the conditions in `references/slow-suites.md`.
 - Run tests in parallel where the framework supports it (`t.Parallel()`, Vitest and Jest workers,
   `pytest-xdist` if the repo uses it). Shared state is what makes parallel tests flaky; remove the sharing
-  rather than serializing the suite.
+  rather than serializing the suite. When a framework or library keeps static state you cannot reset, give
+  those tests a process of their own.
 - Control time and randomness instead of waiting on them: inject or fake the clock, seed the random source. A
   sleep in a unit test is a bug.
 
