@@ -37,8 +37,46 @@ Alternatives, offered in one line each:
 
 - **ktfmt through Spotless** (`ktfmt().kotlinlangStyle()`): a fixed width of its own, so the 110 from
   `.editorconfig` doesn't apply. Say so when offering it.
-- **ktlint plus Detekt**: Detekt adds code-smell rules on top of the same ktlint formatting. Use it when the
-  user wants static analysis, not just style.
+- **detekt beside Spotless**: finds code smells. Set it up, with the steps below, only when the user asks for
+  static analysis.
+
+### detekt (opt-in)
+
+Spotless with ktlint stays the only formatter, so leave out detekt's ktlint rule set (`detekt-formatting` in
+1.x, `detekt-rules-ktlint-wrapper` in 2.x): it would run ktlint a second time.
+
+1. **Pick the version.** 1.x has the plugin id `io.gitlab.arturbosch.detekt`; 2.x has `dev.detekt` and was
+   still alpha on 2026-12-31. Take the row of detekt's
+   [compatibility table](https://detekt.dev/docs/introduction/compatibility) closest to the project's Kotlin,
+   Gradle and AGP versions, then the current release of that line from its
+   [releases](https://github.com/detekt/detekt/releases). Tell the user when that is a pre-release. The two
+   lines name some rules and options differently, so read the docs for the version you picked.
+2. **Apply it** to each Kotlin module with `detekt { buildUponDefaultConfig = true }`. Put only the overrides
+   in the root project's `config/detekt/detekt.yml`, which the plugin reads by default.
+3. **Turn off `MaxLineLength`** (`style: MaxLineLength: active: false`). It defaults to 120 and doesn't read
+   `.editorconfig`; ktlint already enforces the 110 from there.
+4. **On a Compose project**, add the overrides from detekt's
+   [Compose page](https://detekt.dev/docs/introduction/compose):
+   - `FunctionNaming`: `ignoreAnnotated: ['Composable']`.
+   - `TopLevelPropertyNaming`: `constantPattern: '[A-Z][A-Za-z0-9]*'`.
+   - `LongParameterList`: `ignoreDefaultParameters: true`, and a higher `functionThreshold` (1.x) or
+     `allowedFunctionParameters` (2.x).
+   - `MagicNumber`: `ignorePropertyDeclaration: true`.
+   - `UnusedPrivateMember` (1.x) or `UnusedPrivateFunction` (2.x): `ignoreAnnotated` with `Preview` and each
+     multipreview annotation the project uses.
+   - `TooManyFunctions`: `ignoreAnnotatedFunctions: ['Preview']`.
+5. **Baseline existing code**, so only new findings fail. Always run `detektBaseline`, because Gradle's
+   `check` runs plain `detekt` in both lines. Also run the baseline task for each CI task in step 6
+   (`detektBaselineMain` for `detektMain`, `detektBaselineTest` for `detektTest`), since each task reads its
+   own baseline file. Commit the `detekt-baseline*.xml` files they write in each module. A 1.x baseline
+   doesn't work in 2.x: regenerate it when upgrading.
+6. **Run it in CI, not in the pre-commit hook.** `awalsh128:github-cicd` owns the workflow file. Use
+   `detektMain` and `detektTest` there, or `detekt<Variant>` on Android: plain `detekt` has no type resolution
+   and skips every rule that needs it. Kotlin Multiplatform names these tasks differently; see
+   [type resolution](https://detekt.dev/docs/gettingstarted/type-resolution).
+7. **Verify** with plain `detekt` and the tasks CI runs, for example `./gradlew detekt detektMain detektTest`.
+   The CI tasks need the compile classpath, so expect compilation and follow the heavy-run limits in
+   `awalsh128:android-dev-slim`.
 
 ## Python (`pyproject.toml`)
 
