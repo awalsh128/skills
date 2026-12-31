@@ -104,11 +104,10 @@ this skill and list the difference in the summary.
     Never name things that move (other files' contents, rule numbers, versions, error text); a stale comment
     is unchecked and reads as authoritative. Prefer a clearer job, step or `env` name over a comment. The
     header is one or two lines: what the workflow does and what it trusts.
-11. **Release and ruleset rules (11-15).** Read `references/release-rules.md` before touching a release job,
-    `promote.yml`, a matrix, a ruleset or `concurrency`. In brief: releases have an off switch
-    (`RELEASES_ENABLED`); a major release needs a typed `confirm-major`; a matrix needs one gate job whose
-    name matches the required check; `concurrency` cancels only pull request runs; a release is verified from
-    the release log and tag, not from `npm view`.
+11. **Release and ruleset rules (11-14).** Read `references/release-rules.md` before touching a release job,
+    `promote.yml`, a matrix, a ruleset or `concurrency`. In brief: a major release needs a typed
+    `confirm-major`; a matrix needs one gate job whose name matches the required check; `concurrency` cancels
+    only pull request runs; a release is verified from the release log and tag, not from `npm view`.
 
 ## Finishing
 
