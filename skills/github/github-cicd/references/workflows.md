@@ -438,8 +438,6 @@ permissions: {}
 
 jobs:
   release:
-    # Off switch for every route to a release; a dry run is always allowed.
-    if: ${{ vars.RELEASES_ENABLED != 'false' || inputs.dry-run }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: release
@@ -539,7 +537,6 @@ bundle and a release commits nothing. Differences from the npm form:
 - `.gitignore` keeps `dist/src/` and `dist/**/*.map` out; `.gitattributes` has
   `dist/** -diff linguist-generated=true`.
 - `ci.yml` and the release job fail when `git status --porcelain -- dist` is not empty after the build.
-- The off switch is inverted (`== 'true'`), so a new copy of a template releases only once configured.
 
 ```yaml
 name: Publish
@@ -557,7 +554,6 @@ permissions: {}
 
 jobs:
   release:
-    if: ${{ vars.RELEASES_ENABLED == 'true' || inputs.dry-run }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: release

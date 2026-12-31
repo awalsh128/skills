@@ -29,8 +29,11 @@ generated files use.
 - Octo STS policies name the owner and repository IDs (`repo:<owner>@<id>/<repo>@<id>`) and the workflow path.
   A copy keeps the template's, so every run is rejected: rewrite both from
   `gh api repos/<owner>/<repo> --jq '"\(.owner.id) \(.id)"'` before the first promotion.
-- Create `staging`, the rulesets and the squash-only merge settings from the files in the repo, and keep the
-  release job held (see rule 11) until the app is installed and the policies are on `main`.
+- Create `staging`, the rulesets and the squash-only merge settings from the files in the repo.
+- Until the app is installed and the policies are on `main`, start `publish.yml` only as a dry run, leave
+  `promote.yml` alone, and run `gh workflow disable nightly.yml`, because its schedule starts a real release;
+  `gh workflow enable nightly.yml` afterwards. Don't count on a failing release job to prevent a release: with
+  no tags, everything counts as new, so the first run after a fix publishes one.
 - The first run that names the `release` environment creates it; restrict its branches afterwards.
 
 ## Environments
