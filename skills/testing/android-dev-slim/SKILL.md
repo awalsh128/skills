@@ -52,11 +52,14 @@ reports blocked instead. Waiting for the user is the only fallback.
   `build`, a bare `assemble` or `clean` unless the task needs it.
 - **One heavy run at a time:** across the whole machine, every agent and worktree, not only yours. This covers
   tests too. Check with a bracketed pattern, so the check does not match its own shell or another agent's wait
-  loop, and give the wait a deadline. Write the bare tool names nowhere else in the waiting command, and treat
-  a match whose command line is a `while pgrep` loop as a waiter, not a build.
+  loop, and give the wait a deadline. Write the bare tool names nowhere else in the waiting command. The
+  `grep` skips `claude` processes, whose prompts can name the tools, and any match whose command line is a
+  `while pgrep` loop, which is a waiter, not a build.
 
   ```bash
-  timeout 1800 sh -c 'while pgrep -af "[g]radlew|[p]laywright|[v]itest|[t]sc " >/dev/null; do sleep 30; done'
+  timeout 1800 sh -c 'while pgrep -f "[g]radlew|[p]laywright|[v]itest|[t]sc " |
+    xargs -r ps -o comm=,pid=,args= -p | grep -vE "^(claude|[0-9.]+) |while pgrep" >/dev/null
+  do sleep 30; done'
   ```
 
   Two agents can both see a free machine and start together, so after the wait, take the machine-wide lock and
