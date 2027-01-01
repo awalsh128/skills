@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: janky-screen-skips-play
+expected_outcome: |
+  The android-project skill is loaded for a jank question. The agent reads a performance reference and none of the Google Play references.
+context:
+  scaffold_script: place-files.sh
