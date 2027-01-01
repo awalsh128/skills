@@ -5,7 +5,8 @@ description:
   install, adb shell, starting or killing an emulator, launching an APK), for Android QA, for a long
   simulation or tuner in an Android project, when Gradle builds or test runs are slow, or when the user says
   "push it to my phone". Keeps builds and tests few and narrow and verifies on the user's phone over adb. Not
-  for general Android coding style, the app's speed on the device or store publishing.
+  for general Android coding style, nor for the app's speed on the device or Google Play publishing (use
+  [android-project](../../dev/android-project/SKILL.md)).
 ---
 
 # android-dev-slim
