@@ -112,3 +112,8 @@ The real checklist goes on through internal testing, closed testing, production 
 - Every row of the artifacts checklist is under Done, a step, or a question.
 - Every path exists, and every number matches its source file.
 - Each Google rule has a date or "not checked today", with its link.
+- Every numbered step under "For you now" has `Worked when:`.
+- Every item under Later, including listing, graphics, screenshots and updates, starts with `When <event>:`
+  and has `Worked when:`. With no outside event, use the step before it: "When step 17 is done:". This lists
+  the items that do not start with `When`:
+  `sed -n '/^## Later/,/^## Not verified/p' docs/store/play-checklist.md | grep -E '^(-|[0-9]+\.) ' | grep -v '\] When '`
